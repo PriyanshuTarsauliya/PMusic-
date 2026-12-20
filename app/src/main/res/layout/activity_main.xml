@@ -54,38 +54,28 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="12dp"
             android:layout_marginEnd="8dp"
+            android:gravity="center_vertical"
             android:orientation="horizontal"
             app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintEnd_toStartOf="@id/btnFeedback"
+            app:layout_constraintEnd_toStartOf="@id/btnHeaderWhatsNew"
             app:layout_constraintStart_toEndOf="@id/btnUserProfile"
             app:layout_constraintTop_toTopOf="parent">
 
-            <Button
+            <TextView
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:layout_marginEnd="8dp"
-                android:background="@drawable/bg_spotify_button"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:text="All"
-                android:textColor="@color/black"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                app:backgroundTint="@null" />
-
-            <Button
-                android:layout_width="wrap_content"
-                android:layout_height="36dp"
-                android:background="@drawable/bg_spotify_button_outlined"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:text="Music"
+                android:layout_height="wrap_content"
+                android:text="PMusic"
                 android:textColor="@color/spotify_white"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                app:backgroundTint="@null" />
+                android:textSize="19sp"
+                android:textStyle="bold" />
 
-            <!-- Hidden original elements -->
+            <View
+                android:layout_width="7dp"
+                android:layout_height="7dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_spotify_button" />
+
+            <!-- Preserved ViewBinding references -->
             <TextView
                 android:id="@+id/tvUserGreeting"
                 android:layout_width="wrap_content"
@@ -103,6 +93,36 @@
                 android:visibility="gone" />
 
         </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/btnHeaderWhatsNew"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="2dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="What's New"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_notifications"
+            app:tint="@color/spotify_white"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/btnHeaderChat"
+            app:layout_constraintTop_toTopOf="parent" />
+
+        <ImageButton
+            android:id="@+id/btnHeaderChat"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="2dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Import Songs"
+            android:padding="9dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_chat_import"
+            app:tint="@color/spotify_white"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/btnFeedback"
+            app:layout_constraintTop_toTopOf="parent" />
 
         <Button
             android:id="@+id/btnFeedback"
@@ -149,6 +169,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="@drawable/bg_home_header_gradient"
             android:orientation="vertical"
             android:paddingBottom="24dp">
 
@@ -202,7 +223,7 @@
                         android:background="@drawable/bg_spotify_button_outlined"
                         android:paddingStart="14dp"
                         android:paddingEnd="14dp"
-                        android:text="🔥 Top Songs"
+                        android:text="Top Songs"
                         android:textColor="@color/spotify_white"
                         android:textSize="12sp"
                         android:textStyle="bold"
@@ -216,7 +237,7 @@
                         android:background="@drawable/bg_spotify_button_outlined"
                         android:paddingStart="14dp"
                         android:paddingEnd="14dp"
-                        android:text="💖 Romantic"
+                        android:text="Romantic"
                         android:textColor="@color/spotify_white"
                         android:textSize="12sp"
                         android:textStyle="bold"
@@ -554,6 +575,57 @@
                 </LinearLayout>
             </GridLayout>
 
+            <!-- Section: Made For You -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:layout_marginTop="24dp"
+                android:layout_marginEnd="16dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Made For You"
+                    android:textColor="@color/spotify_white"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnHomeWhatsNewPill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="28dp"
+                    android:background="@drawable/bg_speed_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:text="What's New"
+                    android:textColor="@color/spotify_green"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:clipToPadding="false"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/layoutMadeForYouCarousel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
             <!-- Section 2: Jump Back In -->
             <TextView
                 android:layout_width="wrap_content"
@@ -592,13 +664,19 @@
                         android:focusable="true"
                         android:orientation="vertical">
 
-                        <ImageView
-                            android:id="@+id/imgRecent1"
+                        <androidx.cardview.widget.CardView
                             android:layout_width="140dp"
                             android:layout_height="140dp"
-                            android:background="@color/spotify_card"
-                            android:scaleType="centerCrop"
-                            android:src="@drawable/ic_spotify_logo" />
+                            app:cardBackgroundColor="@color/spotify_card"
+                            app:cardCornerRadius="8dp"
+                            app:cardElevation="2dp">
+                            <ImageView
+                                android:id="@+id/imgRecent1"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:scaleType="centerCrop"
+                                android:src="@drawable/ic_spotify_logo" />
+                        </androidx.cardview.widget.CardView>
 
                         <TextView
                             android:id="@+id/tvRecentTitle1"
@@ -635,13 +713,19 @@
                         android:focusable="true"
                         android:orientation="vertical">
 
-                        <ImageView
-                            android:id="@+id/imgRecent2"
+                        <androidx.cardview.widget.CardView
                             android:layout_width="140dp"
                             android:layout_height="140dp"
-                            android:background="@color/spotify_card"
-                            android:scaleType="centerCrop"
-                            android:src="@drawable/ic_spotify_logo" />
+                            app:cardBackgroundColor="@color/spotify_card"
+                            app:cardCornerRadius="8dp"
+                            app:cardElevation="2dp">
+                            <ImageView
+                                android:id="@+id/imgRecent2"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:scaleType="centerCrop"
+                                android:src="@drawable/ic_spotify_logo" />
+                        </androidx.cardview.widget.CardView>
 
                         <TextView
                             android:id="@+id/tvRecentTitle2"
@@ -678,13 +762,19 @@
                         android:focusable="true"
                         android:orientation="vertical">
 
-                        <ImageView
-                            android:id="@+id/imgRecent3"
+                        <androidx.cardview.widget.CardView
                             android:layout_width="140dp"
                             android:layout_height="140dp"
-                            android:background="@color/spotify_card"
-                            android:scaleType="centerCrop"
-                            android:src="@drawable/ic_spotify_logo" />
+                            app:cardBackgroundColor="@color/spotify_card"
+                            app:cardCornerRadius="8dp"
+                            app:cardElevation="2dp">
+                            <ImageView
+                                android:id="@+id/imgRecent3"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:scaleType="centerCrop"
+                                android:src="@drawable/ic_spotify_logo" />
+                        </androidx.cardview.widget.CardView>
 
                         <TextView
                             android:id="@+id/tvRecentTitle3"
@@ -721,13 +811,19 @@
                         android:focusable="true"
                         android:orientation="vertical">
 
-                        <ImageView
-                            android:id="@+id/imgRecent4"
+                        <androidx.cardview.widget.CardView
                             android:layout_width="140dp"
                             android:layout_height="140dp"
-                            android:background="@color/spotify_card"
-                            android:scaleType="centerCrop"
-                            android:src="@drawable/ic_spotify_logo" />
+                            app:cardBackgroundColor="@color/spotify_card"
+                            app:cardCornerRadius="8dp"
+                            app:cardElevation="2dp">
+                            <ImageView
+                                android:id="@+id/imgRecent4"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:scaleType="centerCrop"
+                                android:src="@drawable/ic_spotify_logo" />
+                        </androidx.cardview.widget.CardView>
 
                         <TextView
                             android:id="@+id/tvRecentTitle4"
@@ -885,11 +981,15 @@
 
             <ImageButton
                 android:id="@+id/btnClearSearch"
-                android:layout_width="24dp"
-                android:layout_height="24dp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@drawable/ic_logout"
-                android:visibility="gone" />
+                android:contentDescription="Clear search"
+                android:padding="6dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_close"
+                android:visibility="gone"
+                app:tint="@color/spotify_subdued" />
 
             <ImageButton
                 android:id="@+id/btnSearchMic"
@@ -953,7 +1053,7 @@
                             android:background="@drawable/bg_spotify_button_outlined"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp"
-                            android:text="▶️ YouTube"
+                            android:text="YouTube"
                             android:textColor="@color/spotify_white"
                             android:textSize="12sp"
                             android:textStyle="bold"
@@ -967,7 +1067,7 @@
                             android:background="@drawable/bg_spotify_button_outlined"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp"
-                            android:text="🇮🇳 Hindi Hits"
+                            android:text="Hindi Hits"
                             android:textColor="@color/spotify_white"
                             android:textSize="12sp"
                             android:textStyle="bold"
@@ -981,7 +1081,7 @@
                             android:background="@drawable/bg_spotify_button_outlined"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp"
-                            android:text="🔥 Top Songs"
+                            android:text="Top Songs"
                             android:textColor="@color/spotify_white"
                             android:textSize="12sp"
                             android:textStyle="bold"
@@ -995,7 +1095,7 @@
                             android:background="@drawable/bg_spotify_button_outlined"
                             android:paddingStart="16dp"
                             android:paddingEnd="16dp"
-                            android:text="💖 Romantic"
+                            android:text="Romantic"
                             android:textColor="@color/spotify_white"
                             android:textSize="12sp"
                             android:textStyle="bold"
@@ -1153,14 +1253,22 @@
                         android:layout_height="wrap_content"
                         android:padding="16dp">
 
-                        <ImageView
-                            android:id="@+id/imgTopResult"
-                            android:layout_width="72dp"
-                            android:layout_height="72dp"
-                            android:scaleType="centerCrop"
-                            android:src="@drawable/ic_spotify_logo"
+                        <androidx.cardview.widget.CardView
+                            android:id="@+id/cardTopResultThumb"
+                            android:layout_width="76dp"
+                            android:layout_height="76dp"
+                            app:cardBackgroundColor="@color/spotify_card"
+                            app:cardCornerRadius="8dp"
+                            app:cardElevation="4dp"
                             app:layout_constraintStart_toStartOf="parent"
-                            app:layout_constraintTop_toTopOf="parent" />
+                            app:layout_constraintTop_toTopOf="parent">
+                            <ImageView
+                                android:id="@+id/imgTopResult"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:scaleType="centerCrop"
+                                android:src="@drawable/ic_spotify_logo" />
+                        </androidx.cardview.widget.CardView>
 
                         <TextView
                             android:id="@+id/tvTopResultTitle"
@@ -1174,8 +1282,8 @@
                             android:textSize="20sp"
                             android:textStyle="bold"
                             app:layout_constraintEnd_toStartOf="@id/btnTopResultPlay"
-                            app:layout_constraintStart_toEndOf="@id/imgTopResult"
-                            app:layout_constraintTop_toTopOf="@id/imgTopResult"
+                            app:layout_constraintStart_toEndOf="@id/cardTopResultThumb"
+                            app:layout_constraintTop_toTopOf="@id/cardTopResultThumb"
                             tools:text="Blinding Lights" />
 
                         <LinearLayout
@@ -1186,7 +1294,7 @@
                             android:gravity="center_vertical"
                             android:orientation="horizontal"
                             app:layout_constraintEnd_toStartOf="@id/btnTopResultPlay"
-                            app:layout_constraintStart_toEndOf="@id/imgTopResult"
+                            app:layout_constraintStart_toEndOf="@id/cardTopResultThumb"
                             app:layout_constraintTop_toBottomOf="@id/tvTopResultTitle">
 
                             <TextView
@@ -1321,6 +1429,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="@drawable/bg_home_header_gradient"
             android:orientation="vertical"
             android:paddingBottom="24dp">
 
@@ -1393,6 +1502,18 @@
                     android:src="@drawable/ic_add"
                     app:tint="@color/spotify_white" />
 
+                <ImageButton
+                    android:id="@+id/btnLibraryLocalAudio"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:layout_marginStart="2dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Local Audio"
+                    android:padding="7dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_folder_music"
+                    app:tint="@color/spotify_green" />
+
                 <TextView
                     android:id="@+id/btnLibraryImport"
                     android:layout_width="wrap_content"
@@ -1405,7 +1526,7 @@
                     android:gravity="center"
                     android:paddingStart="10dp"
                     android:paddingEnd="10dp"
-                    android:text="💬 IMPORT"
+                    android:text="IMPORT"
                     android:textColor="@color/spotify_green"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -1782,6 +1903,85 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- Followed Artists Section (Dynamic) -->
+            <TextView
+                android:id="@+id/tvFollowedArtistsHeader"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:layout_marginTop="20dp"
+                android:text="Followed Artists"
+                android:textColor="@color/spotify_white"
+                android:textSize="17sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/layoutFollowedArtists"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
+
+            <!-- Local Audio Files Section -->
+            <LinearLayout
+                android:id="@+id/layoutLocalAudioSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginEnd="16dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Local Audio"
+                        android:textColor="@color/spotify_white"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnAddLocalAudio"
+                        android:layout_width="wrap_content"
+                        android:layout_height="32dp"
+                        android:background="@drawable/bg_spotify_button_outlined"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:text="+ Add Local File"
+                        android:textAllCaps="false"
+                        android:textColor="@color/spotify_green"
+                        android:textSize="11sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="@null" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvLocalAudioEmpty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginTop="6dp"
+                    android:layout_marginEnd="16dp"
+                    android:text="Pick .mp3, .m4a, .wav, or .flac audio files from your device to play with EQ DSP."
+                    android:textColor="@color/spotify_subdued"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:id="@+id/layoutLocalAudioTracks"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
             <!-- Developer Credit Footer in Library -->
             <LinearLayout
                 android:layout_width="match_parent"
@@ -1814,20 +2014,21 @@
     <androidx.cardview.widget.CardView
         android:id="@+id/bottomPlayerBar"
         android:layout_width="match_parent"
-        android:layout_height="64dp"
+        android:layout_height="66dp"
         android:layout_marginStart="8dp"
         android:layout_marginEnd="8dp"
         android:layout_marginBottom="8dp"
-        app:cardBackgroundColor="@color/spotify_card"
-        app:cardCornerRadius="8dp"
-        app:cardElevation="4dp"
+        app:cardBackgroundColor="@android:color/transparent"
+        app:cardCornerRadius="10dp"
+        app:cardElevation="6dp"
         android:clickable="true"
         android:focusable="true"
         app:layout_constraintBottom_toTopOf="@id/bottomNavigation">
 
         <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
-            android:layout_height="match_parent">
+            android:layout_height="match_parent"
+            android:background="@drawable/bg_mini_player">
 
             <LinearLayout
                 android:id="@+id/playerContent"
@@ -1906,37 +2107,49 @@
             <TextView
                 android:id="@+id/btnPlayerSpeed"
                 android:layout_width="wrap_content"
-                android:layout_height="26dp"
-                android:layout_marginEnd="6dp"
+                android:layout_height="24dp"
+                android:layout_marginEnd="4dp"
                 android:background="@drawable/bg_speed_pill"
                 android:gravity="center"
-                android:minWidth="40dp"
-                android:paddingStart="7dp"
-                android:paddingEnd="7dp"
+                android:minWidth="36dp"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
                 android:text="1.0x"
                 android:textColor="@color/spotify_subdued"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:textStyle="bold"
                 android:clickable="true"
                 android:focusable="true"
                 android:contentDescription="Playback Speed" />
 
-            <!-- Previous -->
+            <!-- Spotify Mobile Mini-Player Heart Button -->
+            <ImageButton
+                android:id="@+id/btnPlayerLike"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Like Song"
+                android:padding="7dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_heart_outline" />
+
+            <!-- Previous (available in full Now Playing sheet to give title room on narrow screens) -->
             <ImageButton
                 android:id="@+id/btnPlayerPrev"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Previous"
-                android:src="@drawable/ic_skip_previous" />
+                android:src="@drawable/ic_skip_previous"
+                android:visibility="gone" />
 
             <!-- Play / Pause -->
             <ImageButton
                 android:id="@+id/btnPlayerPlayPause"
-                android:layout_width="42dp"
-                android:layout_height="42dp"
-                android:layout_marginStart="6dp"
-                android:layout_marginEnd="6dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="2dp"
+                android:layout_marginEnd="2dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Play/Pause"
                 android:padding="8dp"
@@ -1950,6 +2163,8 @@
                 android:layout_height="36dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Next"
+                android:padding="6dp"
+                android:scaleType="fitCenter"
                 android:src="@drawable/ic_skip_next" />
 
             </LinearLayout>

@@ -6,6 +6,9 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -34,11 +37,24 @@ object PlaybackManager {
     private var mediaPlayer: MediaPlayer? = null
     @SuppressLint("StaticFieldLeak")
     private var webView: WebView? = null
+    @SuppressLint("StaticFieldLeak")
+    private var appContext: Context? = null
     private var isYtReady: Boolean = false
     private var pendingVideoId: String? = null
     private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
-    private val handler = Handler(Looper.getMainLooper())
+    private val handler: Handler? by lazy {
+        try {
+            Handler(Looper.getMainLooper())
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun postMain(action: () -> Unit) {
+        val h = handler
+        if (h != null) h.post(action) else action()
+    }
     private val leaseExecutor = Executors.newSingleThreadExecutor()
     private val deviceId: String = "android_" + UUID.randomUUID().toString().take(8)
     private val deviceName: String = "Android Client"
@@ -49,7 +65,7 @@ object PlaybackManager {
         override fun run() {
             if (isPlaying) {
                 heartbeatStreamLease()
-                handler.postDelayed(this, 15000)
+                handler?.postDelayed(this, 15000)
             }
         }
     }
@@ -75,8 +91,117 @@ object PlaybackManager {
     var repeatMode: RepeatMode = RepeatMode.OFF
         private set
 
+    var crossfadeSec: Int = 0
+    var autoPlayEnabled: Boolean = true
+    var fastStartMode: Boolean = true
+    var smartShuffleEnabled: Boolean = false
+    var normalizeVolume: Boolean = false
+    var monoAudio: Boolean = false
+    private var crossfadeTriggeredSongId: String? = null
+    private var activeNativeEqualizer: Equalizer? = null
+    private var activeLoudnessEnhancer: LoudnessEnhancer? = null
+    private var activeLocalDurationMs: Int = 0
+
+    fun isLocalSong(song: Song): Boolean {
+        return SpotifyParityParsers.isLocalSong(song)
+    }
+
+    fun initSettings(context: Context) {
+        appContext = context.applicationContext
+        SpotifySearchEngine.init(context)
+        val prefs = context.applicationContext.getSharedPreferences("pmusic_equalizer_prefs", Context.MODE_PRIVATE)
+        crossfadeSec = prefs.getInt("eq_crossfade_sec", 0).coerceIn(0, 12)
+        autoPlayEnabled = prefs.getBoolean("eq_autoplay", true)
+        fastStartMode = prefs.getBoolean("eq_fast_start", true)
+        normalizeVolume = prefs.getBoolean("eq_normalize_volume", false)
+        monoAudio = prefs.getBoolean("eq_mono_audio", false)
+    }
+
+    fun updatePlaybackPreferences(
+        context: Context,
+        crossfade: Int,
+        autoplay: Boolean,
+        fastStart: Boolean,
+        normalize: Boolean = normalizeVolume,
+        mono: Boolean = monoAudio
+    ) {
+        appContext = context.applicationContext
+        crossfadeSec = crossfade.coerceIn(0, 12)
+        autoPlayEnabled = autoplay
+        fastStartMode = fastStart
+        normalizeVolume = normalize
+        monoAudio = mono
+        context.applicationContext.getSharedPreferences("pmusic_equalizer_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putInt("eq_crossfade_sec", crossfadeSec)
+            .putBoolean("eq_autoplay", autoPlayEnabled)
+            .putBoolean("eq_fast_start", fastStartMode)
+            .putBoolean("eq_normalize_volume", normalizeVolume)
+            .putBoolean("eq_mono_audio", monoAudio)
+            .apply()
+        val quality = if (fastStartMode) "medium" else "hd720"
+        val ytVol = if (normalizeVolume) 100 else 90
+        webView?.post {
+            webView?.evaluateJavascript("if(typeof setTargetQuality==='function')setTargetQuality('$quality');if(player && typeof player.setVolume==='function')player.setVolume($ytVol);", null)
+        }
+        applySavedEqualizer(context, getAudioSessionId())
+    }
+
+    fun applySavedEqualizer(context: Context, audioSessionId: Int?) {
+        val prefs = context.applicationContext.getSharedPreferences("pmusic_equalizer_prefs", Context.MODE_PRIVATE)
+        val enabled = prefs.getBoolean("eq_enabled", true)
+        val normalize = prefs.getBoolean("eq_normalize_volume", normalizeVolume)
+        val gains = IntArray(5) { idx -> prefs.getInt("eq_band_$idx", 0) }
+        try {
+            if (audioSessionId == null || audioSessionId <= 0) return
+            activeNativeEqualizer?.release()
+            activeNativeEqualizer = Equalizer(0, audioSessionId).apply {
+                this.enabled = enabled
+                if (enabled) {
+                    val bands = numberOfBands.toInt().coerceAtMost(5)
+                    val minLvl = bandLevelRange[0]
+                    val maxLvl = bandLevelRange[1]
+                    for (i in 0 until bands) {
+                        val level = ((gains[i] / 12f) * maxLvl).toInt().coerceIn(minLvl.toInt(), maxLvl.toInt())
+                        setBandLevel(i.toShort(), level.toShort())
+                    }
+                }
+            }
+            activeLoudnessEnhancer?.release()
+            activeLoudnessEnhancer = LoudnessEnhancer(audioSessionId).apply {
+                setTargetGain(if (normalize) 350 else 0)
+                this.enabled = normalize
+            }
+        } catch (_: Exception) {}
+    }
+
+    fun seekByMs(deltaMs: Int) {
+        val dur = currentSong?.getDurationMs() ?: 180000
+        if (activeEngine == Engine.YOUTUBE) {
+            val deltaSec = deltaMs / 1000f
+            webView?.post {
+                webView?.evaluateJavascript(
+                    "if(player && typeof player.getCurrentTime==='function'){ var t=Math.max(0, (player.getCurrentTime()||0) + ($deltaSec)); player.seekTo(t, true); }",
+                    null
+                )
+            }
+        } else {
+            val target = (mediaPlayerProgressMs.toInt() + deltaMs).coerceIn(0, dur)
+            seekTo(target)
+        }
+    }
+
+    fun startRadio(song: Song, onStarted: ((List<Song>) -> Unit)? = null) {
+        SpotifySearchEngine.fetchRadioTracks(song.artist, song.title) { tracks ->
+            val combined = listOf(song) + tracks.filter { it.id != song.id }
+            setQueueAndPlay(combined, 0)
+            onStarted?.invoke(combined)
+        }
+    }
+
     fun toggleShuffle(): Boolean {
         isShuffleEnabled = !isShuffleEnabled
+        if (!isShuffleEnabled) smartShuffleEnabled = false
         notifyPlaybackModes()
         return isShuffleEnabled
     }
@@ -149,7 +274,7 @@ object PlaybackManager {
     }
 
     fun updateMediaNotification() {
-        val ctx = webView?.context?.applicationContext ?: return
+        val ctx = appContext ?: webView?.context?.applicationContext ?: return
         if (currentSong != null) {
             MediaPlaybackService.updateNotification(ctx, currentSong, isPlaying)
         }
@@ -225,6 +350,7 @@ object PlaybackManager {
         fun onProgressUpdate(currentPositionMs: Int, totalDurationMs: Int)
         fun onPlaybackModeChanged(isShuffle: Boolean, repeatMode: RepeatMode) {}
         fun onPlaybackSpeedChanged(speed: Float) {}
+        fun onQueueChanged() {}
     }
 
     private val listeners = mutableListOf<PlaybackListener>()
@@ -253,25 +379,37 @@ object PlaybackManager {
             if (activeEngine == Engine.MEDIA_PLAYER && isPlaying) {
                 val song = currentSong
                 if (song != null) {
-                    val now = System.currentTimeMillis()
-                    if (mediaPlayerLastTickTime > 0) {
-                        val delta = (now - mediaPlayerLastTickTime) * playbackSpeed
-                        mediaPlayerProgressMs += delta
-                    }
-                    mediaPlayerLastTickTime = now
+                    if (isLocalSong(song)) {
+                        try {
+                            val mp = mediaPlayer
+                            if (mp != null) {
+                                val currentPos = mp.currentPosition.coerceAtLeast(0)
+                                val totalDuration = (if (activeLocalDurationMs > 0) activeLocalDurationMs else mp.duration)
+                                    .takeIf { it > 0 } ?: song.getDurationMs()
+                                listeners.forEach { it.onProgressUpdate(currentPos, totalDuration) }
+                            }
+                        } catch (_: Exception) {}
+                    } else {
+                        val now = System.currentTimeMillis()
+                        if (mediaPlayerLastTickTime > 0) {
+                            val delta = (now - mediaPlayerLastTickTime) * playbackSpeed
+                            mediaPlayerProgressMs += delta
+                        }
+                        mediaPlayerLastTickTime = now
 
-                    val totalDuration = song.getDurationMs()
-                    val currentPos = mediaPlayerProgressMs.toInt()
-                    if (currentPos >= totalDuration) {
-                        Log.d(TAG, "MediaPlayer reached full song duration: ${totalDuration}ms. Auto-advancing...")
-                        playNext()
-                        return
+                        val totalDuration = song.getDurationMs()
+                        val currentPos = mediaPlayerProgressMs.toInt()
+                        if (currentPos >= totalDuration) {
+                            Log.d(TAG, "MediaPlayer reached full song duration: ${totalDuration}ms. Auto-advancing...")
+                            playNext(fromEnded = true)
+                            return
+                        }
+                        listeners.forEach { it.onProgressUpdate(currentPos, totalDuration) }
                     }
-                    listeners.forEach { it.onProgressUpdate(currentPos, totalDuration) }
                 }
             }
             if (isPlaying) {
-                handler.postDelayed(this, 150)
+                handler?.postDelayed(this, 150)
             }
         }
     }
@@ -285,7 +423,7 @@ object PlaybackManager {
             if (!pending.isNullOrBlank()) {
                 pendingVideoId = null
                 val cleanPending = pending.replace(Regex("[^a-zA-Z0-9_-]"), "")
-                handler.post {
+                postMain {
                     webView?.evaluateJavascript("loadAndPlay('$cleanPending');", null)
                 }
             }
@@ -294,7 +432,7 @@ object PlaybackManager {
         @JavascriptInterface
         fun onStateChange(state: Int) {
             // YT.PlayerState: -1 (unstarted), 0 (ended), 1 (playing), 2 (paused), 3 (buffering), 5 (cued)
-            handler.post {
+            postMain {
                 when (state) {
                     1 -> {
                         activeEngine = Engine.YOUTUBE
@@ -326,20 +464,35 @@ object PlaybackManager {
         @JavascriptInterface
         fun onProgressUpdate(currentMs: Int, durationMs: Int) {
             if (activeEngine == Engine.YOUTUBE && isPlaying) {
-                handler.post {
+                postMain {
                     val song = currentSong
                     val actualTotal = if (durationMs > 30000) durationMs else (song?.getDurationMs() ?: durationMs)
                     listeners.forEach { it.onProgressUpdate(currentMs, actualTotal) }
+
+                    // Smooth volume fade-out & advance when Crossfade > 0
+                    val cfMs = crossfadeSec * 1000
+                    if (cfMs > 0 && actualTotal > cfMs + 4000 && (actualTotal - currentMs) <= cfMs && song != null) {
+                        val remRatio = ((actualTotal - currentMs).toFloat() / cfMs.toFloat()).coerceIn(0.05f, 1f)
+                        val volPct = (remRatio * 100f).toInt()
+                        webView?.evaluateJavascript("if(player && typeof player.setVolume==='function')player.setVolume($volPct);", null)
+                        if ((actualTotal - currentMs) <= 450 && crossfadeTriggeredSongId != song.id) {
+                            crossfadeTriggeredSongId = song.id
+                            playNext(fromEnded = true)
+                        }
+                    }
                 }
             }
         }
 
         @JavascriptInterface
         fun onError(code: Int) {
-            Log.w(TAG, "YouTube player error code=$code, falling back to seamless audio engine")
-            handler.post {
-                currentSong?.let { song ->
+            Log.w(TAG, "YouTube player error code=$code")
+            postMain {
+                val song = currentSong
+                if (song != null && song.audioUrl.isNotBlank() && !song.audioUrl.contains("youtube.com/watch")) {
                     playViaMediaPlayer(song)
+                } else {
+                    playNext(fromEnded = true)
                 }
             }
         }
@@ -348,6 +501,7 @@ object PlaybackManager {
     @SuppressLint("SetJavaScriptEnabled")
     fun attachWebView(view: WebView) {
         this.webView = view
+        if (appContext == null) appContext = view.context.applicationContext
         view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         view.resumeTimers()
         view.settings.apply {
@@ -389,6 +543,15 @@ object PlaybackManager {
                 var isReady = false;
                 var pendingVideoId = null;
                 var currentPlaybackRate = 1.0;
+                var targetQuality = '${if (fastStartMode) "medium" else "hd720"}';
+
+                function setTargetQuality(q) {
+                  targetQuality = q || 'medium';
+                  if (player && typeof player.setPlaybackQuality === 'function') {
+                    try { player.setPlaybackQuality(targetQuality); } catch(e) {}
+                  }
+                }
+                window.setTargetQuality = setTargetQuality;
 
                 function enforceSpeed() {
                   if (!player || typeof player.setPlaybackRate !== 'function') return;
@@ -427,26 +590,19 @@ object PlaybackManager {
                         isReady = true;
                         window.player = player;
                         window.ytPlayer = player;
-                        try {
-                          if (typeof player.setPlaybackQuality === 'function') {
-                            player.setPlaybackQuality('hd720');
-                          }
-                        } catch(qErr) {}
+                        setTargetQuality(targetQuality);
                         enforceSpeed();
                         AndroidBridge.onPlayerReady();
                         if (pendingVideoId) {
-                          loadAndPlay(pendingVideoId);
+                          loadAndPlay(pendingVideoId, pendingStartSec || 0);
                           pendingVideoId = null;
+                          pendingStartSec = 0;
                         }
                       },
                       onStateChange: function(e) {
                         if (e.data === 1) {
                           enforceSpeed();
-                          try {
-                            if (typeof player.setPlaybackQuality === 'function') {
-                              player.setPlaybackQuality('hd720');
-                            }
-                          } catch(qErr) {}
+                          setTargetQuality(targetQuality);
                         }
                         AndroidBridge.onStateChange(e.data);
                       },
@@ -467,22 +623,24 @@ object PlaybackManager {
                   }, 150);
                 }
 
-                function loadAndPlay(vId) {
+                var pendingStartSec = 0;
+                function loadAndPlay(vId, startSec) {
+                  var s = parseFloat(startSec) || 0;
                   if (!isReady || !player || typeof player.loadVideoById !== 'function') {
                     pendingVideoId = vId;
+                    pendingStartSec = s;
                     return;
                   }
                   try {
+                    if (typeof player.setVolume === 'function') player.setVolume(100);
                     player.loadVideoById({
                       videoId: vId,
-                      suggestedQuality: 'hd720'
+                      startSeconds: s,
+                      suggestedQuality: targetQuality
                     });
                     player.playVideo();
-                    if (typeof player.setPlaybackQuality === 'function') {
-                      player.setPlaybackQuality('hd720');
-                    }
                   } catch(e) {
-                    player.loadVideoById(vId);
+                    player.loadVideoById(vId, s);
                     player.playVideo();
                   }
                   setTimeout(function() {
@@ -526,43 +684,102 @@ object PlaybackManager {
         queue.addAll(songs)
         if (queue.isNotEmpty() && (startIndex in queue.indices)) {
             queueIndex = startIndex
+            SpotifySearchEngine.resolveBatchAsync(songs.drop(startIndex), 10)
+            listeners.forEach { it.onQueueChanged() }
             playSong(queue[queueIndex])
+        } else {
+            listeners.forEach { it.onQueueChanged() }
+        }
+    }
+
+    fun getCurrentQueueIndex(): Int = queueIndex
+
+    fun playQueueIndex(index: Int): Boolean {
+        if (index !in queue.indices) return false
+        queueIndex = index
+        playSong(queue[index])
+        listeners.forEach { it.onQueueChanged() }
+        return true
+    }
+
+    fun moveQueueItemUp(index: Int): Boolean {
+        if (index !in 1 until queue.size) return false
+        queueIndex = QueueStateHelper.moveUp(queue, queueIndex, index)
+        listeners.forEach { it.onQueueChanged() }
+        return true
+    }
+
+    fun moveQueueItemDown(index: Int): Boolean {
+        if (index !in 0 until queue.size - 1) return false
+        queueIndex = QueueStateHelper.moveDown(queue, queueIndex, index)
+        listeners.forEach { it.onQueueChanged() }
+        return true
+    }
+
+    fun removeFromQueue(index: Int): Song? {
+        val (removed, newIndex) = QueueStateHelper.removeAt(queue, queueIndex, index)
+        queueIndex = newIndex
+        if (removed != null) {
+            listeners.forEach { it.onQueueChanged() }
+        }
+        return removed
+    }
+
+    private fun prefetchUpcomingInQueue() {
+        if (queue.isEmpty()) return
+        val upcoming = (1..3).mapNotNull { offset -> queue.getOrNull(queueIndex + offset) }
+        if (upcoming.isNotEmpty()) {
+            SpotifySearchEngine.resolveBatchAsync(upcoming, 3)
         }
     }
 
     fun playSong(song: Song) {
+        if (queue.getOrNull(queueIndex)?.id != song.id) {
+            val foundIdx = queue.indexOfFirst { it.id == song.id }
+            if (foundIdx >= 0) queueIndex = foundIdx
+        }
         currentSong = song
+        crossfadeTriggeredSongId = null
         listeners.forEach { it.onSongChanged(song) }
-        val ctx = webView?.context?.applicationContext
+        val ctx = appContext ?: webView?.context?.applicationContext
         if (ctx != null) {
             ensureAudioFocus(ctx)
             MediaPlaybackService.startService(ctx, song, true)
         }
 
-        // 1. If song already has youtubeId, play complete 100% full song via YouTube
-        val yId = song.youtubeId
-        if (!yId.isNullOrBlank()) {
-            playViaYouTube(yId, song)
+        if (isLocalSong(song)) {
+            playViaMediaPlayer(song)
             return
         }
 
-        // 2. Play immediate audio fallback while resolving YouTube full song ID in background
-        if (song.audioUrl.isNotBlank()) {
+        // 1. Check in-memory + disk-persisted YouTube ID cache for 0ms startup
+        val yId = song.youtubeId ?: SpotifySearchEngine.getCachedYouTubeId(song.artist, song.title)?.also { song.youtubeId = it }
+        if (!yId.isNullOrBlank()) {
+            playViaYouTube(yId, song, 0f)
+            prefetchUpcomingInQueue()
+            return
+        }
+
+        // 2. Start preview immediately ONLY if available & valid, AND continue from elapsed offset once YouTube resolves
+        val startedPreview = song.audioUrl.isNotBlank() && !song.audioUrl.contains("youtube.com/watch")
+        if (startedPreview) {
             playViaMediaPlayer(song)
         }
 
-        // 3. Resolve YouTube full song ID in background
+        // 3. Resolve YouTube full song ID in background and resume seamlessly from current elapsed second (no 0:00 restart!)
         SpotifySearchEngine.resolveYouTubeId(song.artist, song.title) { resolvedId ->
             if (!resolvedId.isNullOrBlank()) {
                 song.youtubeId = resolvedId
                 if (currentSong?.id == song.id) {
-                    playViaYouTube(resolvedId, song)
+                    val elapsedSec = if (activeEngine == Engine.MEDIA_PLAYER) (mediaPlayerProgressMs / 1000.0).toFloat() else 0f
+                    playViaYouTube(resolvedId, song, elapsedSec)
+                    prefetchUpcomingInQueue()
                 }
             }
         }
     }
 
-    private fun playViaYouTube(videoId: String, song: Song) {
+    private fun playViaYouTube(videoId: String, song: Song, startSec: Float = 0f) {
         claimStreamLease()
         stopMediaPlayer()
         activeEngine = Engine.YOUTUBE
@@ -578,7 +795,7 @@ object PlaybackManager {
         }
 
         webView?.post {
-            webView?.evaluateJavascript("loadAndPlay('$cleanVideoId');", null)
+            webView?.evaluateJavascript("loadAndPlay('$cleanVideoId', $startSec);", null)
             if (playbackSpeed != 1.0f) {
                 applySpeedToYouTube(playbackSpeed)
             }
@@ -597,13 +814,16 @@ object PlaybackManager {
 
         stopYouTube()
         activeEngine = Engine.MEDIA_PLAYER
+        val isLocal = isLocalSong(song)
+        activeLocalDurationMs = 0
 
         try {
-            handler.removeCallbacks(progressRunnable)
+            handler?.removeCallbacks(progressRunnable)
             mediaPlayer?.stop()
             mediaPlayer?.release()
             mediaPlayer = null
 
+            val ctx = appContext ?: webView?.context?.applicationContext
             mediaPlayer = MediaPlayer().apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
@@ -611,11 +831,24 @@ object PlaybackManager {
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .build(),
                 )
-                setDataSource(song.audioUrl)
-                isLooping = true // Keep looping audio until complete song duration is finished
+                if ((song.audioUrl.startsWith("content://", true) || song.audioUrl.startsWith("file://", true)) && ctx != null) {
+                    setDataSource(ctx, Uri.parse(song.audioUrl))
+                } else {
+                    setDataSource(song.audioUrl)
+                }
+                isLooping = !isLocal
+                if (isLocal) {
+                    setOnCompletionListener {
+                        postMain { playNext(fromEnded = true) }
+                    }
+                }
                 setOnPreparedListener { mp ->
                     mediaPlayerProgressMs = 0.0
                     mediaPlayerLastTickTime = System.currentTimeMillis()
+                    if (isLocal && mp.duration > 0) {
+                        activeLocalDurationMs = mp.duration
+                    }
+                    (appContext ?: webView?.context)?.let { applySavedEqualizer(it, mp.audioSessionId) }
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M && playbackSpeed != 1.0f) {
                         applySpeedToMediaPlayer(playbackSpeed)
                     }
@@ -625,12 +858,12 @@ object PlaybackManager {
                         it.onSongChanged(song)
                         it.onPlaybackStateChanged(true)
                     }
-                    handler.post(progressRunnable)
+                    handler?.post(progressRunnable)
                 }
                 setOnErrorListener { _, what, extra ->
                     Log.e(TAG, "MediaPlayer error what=$what extra=$extra on ${song.title}")
                     this@PlaybackManager.isPlaying = false
-                    handler.removeCallbacks(progressRunnable)
+                    handler?.removeCallbacks(progressRunnable)
                     listeners.forEach { it.onPlaybackStateChanged(false) }
                 updateMediaNotification()
                     true
@@ -646,7 +879,7 @@ object PlaybackManager {
     }
 
     private fun stopMediaPlayer() {
-        handler.removeCallbacks(progressRunnable)
+        handler?.removeCallbacks(progressRunnable)
         try {
             mediaPlayer?.stop()
             mediaPlayer?.release()
@@ -670,6 +903,7 @@ object PlaybackManager {
         queue.add(song)
         listeners.forEach {
             it.onSongChanged(currentSong ?: song)
+            it.onQueueChanged()
         }
     }
 
@@ -677,6 +911,7 @@ object PlaybackManager {
         if (queue.isEmpty()) {
             queue.add(song)
             playSong(song)
+            listeners.forEach { it.onQueueChanged() }
             return
         }
         val insertIndex = queueIndex + 1
@@ -685,11 +920,13 @@ object PlaybackManager {
         } else {
             queue.add(song)
         }
+        listeners.forEach { it.onQueueChanged() }
     }
 
     fun clearQueue() {
         queue.clear()
         queueIndex = 0
+        listeners.forEach { it.onQueueChanged() }
     }
 
     private fun claimStreamLease() {
@@ -716,7 +953,7 @@ object PlaybackManager {
                     val res = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
                     val json = JSONObject(res)
                     val playingOn = json.optString("playingOn", "another device")
-                    handler.post {
+                    postMain {
                         pause()
                         onStreamDisplaced?.invoke(playingOn)
                     }
@@ -724,8 +961,8 @@ object PlaybackManager {
                 conn.disconnect()
             } catch (_: Exception) {}
         }
-        handler.removeCallbacks(leaseHeartbeatRunnable)
-        handler.postDelayed(leaseHeartbeatRunnable, 15000)
+        handler?.removeCallbacks(leaseHeartbeatRunnable)
+        handler?.postDelayed(leaseHeartbeatRunnable, 15000)
     }
 
     private fun heartbeatStreamLease() {
@@ -751,7 +988,7 @@ object PlaybackManager {
                     val res = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
                     val json = JSONObject(res)
                     val playingOn = json.optString("playingOn", "another device")
-                    handler.post {
+                    postMain {
                         pause()
                         onStreamDisplaced?.invoke(playingOn)
                     }
@@ -762,7 +999,7 @@ object PlaybackManager {
     }
 
     private fun releaseStreamLease() {
-        handler.removeCallbacks(leaseHeartbeatRunnable)
+        handler?.removeCallbacks(leaseHeartbeatRunnable)
         val token = authToken
         if (token.isNullOrBlank()) return
         leaseExecutor.execute {
@@ -832,7 +1069,7 @@ object PlaybackManager {
                     mediaPlayerLastTickTime = System.currentTimeMillis()
                     mp.start()
                     isPlaying = true
-                    handler.post(progressRunnable)
+                    handler?.post(progressRunnable)
                     listeners.forEach { it.onPlaybackStateChanged(true) }
                     updateMediaNotification()
                 }
@@ -844,7 +1081,7 @@ object PlaybackManager {
         }
     }
 
-    fun playNext() {
+    fun playNext(fromEnded: Boolean = false) {
         if (queue.isEmpty()) {
             queue.addAll(SpotifySearchEngine.defaultCuratedSongs)
         }
@@ -862,10 +1099,30 @@ object PlaybackManager {
                 nextIndex = (0 until queue.size).random()
             }
             queueIndex = nextIndex
+            playSong(queue[queueIndex])
+        } else if (queueIndex + 1 < queue.size) {
+            queueIndex += 1
+            playSong(queue[queueIndex])
+        } else if (repeatMode == RepeatMode.ALL || !fromEnded) {
+            queueIndex = 0
+            playSong(queue[queueIndex])
+        } else if (autoPlayEnabled && currentSong != null) {
+            // Autoplay similar tracks via Spotify-style Radio when queue ends
+            val seed = currentSong!!
+            SpotifySearchEngine.fetchRadioTracks(seed.artist, seed.title) { recs ->
+                val fresh = recs.filter { r -> queue.none { it.id == r.id } }
+                val append = if (fresh.isNotEmpty()) fresh else recs
+                if (append.isNotEmpty()) {
+                    queue.addAll(append)
+                    queueIndex += 1
+                    playSong(queue[queueIndex])
+                }
+            }
         } else {
-            queueIndex = (queueIndex + 1) % queue.size
+            isPlaying = false
+            listeners.forEach { it.onPlaybackStateChanged(false) }
+            updateMediaNotification()
         }
-        playSong(queue[queueIndex])
     }
 
     fun playPrevious() {
@@ -886,7 +1143,8 @@ object PlaybackManager {
         } else {
             mediaPlayerProgressMs = positionMs.toDouble()
             mediaPlayerLastTickTime = System.currentTimeMillis()
-            mediaPlayer?.seekTo(positionMs % 30000)
+            val isLocal = currentSong?.let { isLocalSong(it) } == true
+            mediaPlayer?.seekTo(if (isLocal) positionMs.coerceAtLeast(0) else (positionMs % 30000))
         }
     }
 
@@ -896,7 +1154,15 @@ object PlaybackManager {
 
     fun release() {
         abandonAudioFocus()
-        val ctx = webView?.context?.applicationContext
+        try {
+            activeNativeEqualizer?.release()
+            activeNativeEqualizer = null
+        } catch (_: Exception) {}
+        try {
+            activeLoudnessEnhancer?.release()
+            activeLoudnessEnhancer = null
+        } catch (_: Exception) {}
+        val ctx = appContext ?: webView?.context?.applicationContext
         if (ctx != null) {
             MediaPlaybackService.stopService(ctx)
         }

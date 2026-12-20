@@ -2,9 +2,10 @@
 <androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/layoutNowPlayingRoot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/bg_bottom_sheet"
+    android:background="@drawable/bg_now_playing_gradient"
     android:fillViewport="true">
 
     <LinearLayout
@@ -114,9 +115,9 @@
             android:layout_height="300dp"
             android:layout_marginTop="16dp"
             android:layout_marginBottom="20dp"
+            app:cardBackgroundColor="@color/spotify_card"
             app:cardCornerRadius="16dp"
-            app:cardElevation="10dp">
-            app:cardElevation="8dp">
+            app:cardElevation="12dp">
 
             <ImageView
                 android:id="@+id/imgNowPlayingArt"
@@ -178,7 +179,7 @@
                 android:layout_height="44dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Like Song"
-                android:src="@drawable/ic_heart"
+                android:src="@drawable/ic_heart_outline"
                 app:tint="@color/spotify_white" />
         </LinearLayout>
 
@@ -302,6 +303,66 @@
                 android:contentDescription="Repeat"
                 android:padding="10dp"
                 android:src="@drawable/ic_repeat"
+                app:tint="@color/spotify_subdued" />
+        </LinearLayout>
+
+        <!-- Spotify Mobile Bottom Action Row: Devices / Add to Playlist / Share -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/btnNowPlayingDevices"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Audio Output and Devices"
+                android:padding="10dp"
+                android:src="@drawable/ic_devices"
+                app:tint="@color/spotify_green" />
+
+            <TextView
+                android:id="@+id/tvNowPlayingQualityBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="2dp"
+                android:background="@drawable/bg_developer_badge"
+                android:paddingStart="8dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="3dp"
+                android:text="FULL SONG"
+                android:textColor="@color/spotify_green"
+                android:textSize="9sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <ImageButton
+                android:id="@+id/btnNowPlayingAddToPlaylist"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginEnd="4dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Add to Playlist"
+                android:padding="10dp"
+                android:src="@drawable/ic_playlist_add"
+                app:tint="@color/spotify_subdued" />
+
+            <ImageButton
+                android:id="@+id/btnNowPlayingShare"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Share Song"
+                android:padding="10dp"
+                android:src="@drawable/ic_share"
                 app:tint="@color/spotify_subdued" />
         </LinearLayout>
 

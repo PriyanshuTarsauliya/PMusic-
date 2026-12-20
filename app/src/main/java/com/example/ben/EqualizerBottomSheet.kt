@@ -21,12 +21,16 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
     private val binding get() = _binding!!
 
     private lateinit var prefs: SharedPreferences
-    private var nativeEqualizer: Equalizer? = null
 
     // 5 Bands: 60Hz, 230Hz, 910Hz, 3.6kHz, 14kHz. Gains from -12 to +12 dB
     private val bandGains = intArrayOf(0, 0, 0, 0, 0)
     private var isEnabled = true
     private var currentPreset = "Flat"
+    private var crossfadeSec = 0
+    private var autoPlayEnabled = true
+    private var fastStartMode = true
+    private var normalizeVolume = false
+    private var monoAudio = false
 
     companion object {
         const val TAG = "EqualizerBottomSheet"
@@ -64,6 +68,11 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
     private fun loadSavedSettings() {
         isEnabled = prefs.getBoolean("eq_enabled", true)
         currentPreset = prefs.getString("eq_preset", "Flat") ?: "Flat"
+        crossfadeSec = prefs.getInt("eq_crossfade_sec", 0).coerceIn(0, 12)
+        autoPlayEnabled = prefs.getBoolean("eq_autoplay", true)
+        fastStartMode = prefs.getBoolean("eq_fast_start", true)
+        normalizeVolume = prefs.getBoolean("eq_normalize_volume", false)
+        monoAudio = prefs.getBoolean("eq_mono_audio", false)
         for (i in 0 until 5) {
             bandGains[i] = prefs.getInt("eq_band_$i", 0)
         }
@@ -82,33 +91,11 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun setupNativeEqualizer() {
-        try {
-            val audioSession = PlaybackManager.getAudioSessionId()
-            if (audioSession != null && audioSession > 0) {
-                nativeEqualizer = Equalizer(0, audioSession).apply {
-                    enabled = isEnabled
-                }
-            }
-        } catch (_: Exception) {
-            // Equalizer may not be supported on some emulators without audio hardware
-        }
+        PlaybackManager.applySavedEqualizer(requireContext(), PlaybackManager.getAudioSessionId())
     }
 
     private fun applyToAudioEngine() {
-        try {
-            nativeEqualizer?.let { eq ->
-                eq.enabled = isEnabled
-                if (isEnabled) {
-                    val numBands = eq.numberOfBands.toInt().coerceAtMost(5)
-                    val minLevel = eq.bandLevelRange[0]
-                    val maxLevel = eq.bandLevelRange[1]
-                    for (i in 0 until numBands) {
-                        val level = ((bandGains[i] / 12f) * maxLevel).toInt().coerceIn(minLevel.toInt(), maxLevel.toInt())
-                        eq.setBandLevel(i.toShort(), level.toShort())
-                    }
-                }
-            }
-        } catch (_: Exception) {}
+        PlaybackManager.applySavedEqualizer(requireContext(), PlaybackManager.getAudioSessionId())
     }
 
     private fun setupViews() {
@@ -170,6 +157,73 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
         binding.btnResetEqualizer.setOnClickListener {
             applyPreset("Flat")
             Toast.makeText(requireContext(), "Equalizer reset to Flat", Toast.LENGTH_SHORT).show()
+        }
+
+        binding.seekEqCrossfade.progress = crossfadeSec
+        binding.tvEqCrossfadeVal.text = "${crossfadeSec}s"
+        binding.seekEqCrossfade.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                crossfadeSec = progress
+                binding.tvEqCrossfadeVal.text = "${progress}s"
+                if (fromUser) {
+                    PlaybackManager.updatePlaybackPreferences(
+                        requireContext(), crossfadeSec, autoPlayEnabled, fastStartMode, normalizeVolume, monoAudio
+                    )
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        binding.switchAutoplay.isChecked = autoPlayEnabled
+        binding.switchAutoplay.setOnCheckedChangeListener { _, checked ->
+            autoPlayEnabled = checked
+            PlaybackManager.updatePlaybackPreferences(
+                requireContext(), crossfadeSec, autoPlayEnabled, fastStartMode, normalizeVolume, monoAudio
+            )
+        }
+
+        binding.switchFastStart.isChecked = fastStartMode
+        binding.switchFastStart.setOnCheckedChangeListener { _, checked ->
+            fastStartMode = checked
+            PlaybackManager.updatePlaybackPreferences(
+                requireContext(), crossfadeSec, autoPlayEnabled, fastStartMode, normalizeVolume, monoAudio
+            )
+        }
+
+        binding.switchNormalizeVolume.isChecked = normalizeVolume
+        binding.switchNormalizeVolume.setOnCheckedChangeListener { _, checked ->
+            normalizeVolume = checked
+            PlaybackManager.updatePlaybackPreferences(
+                requireContext(), crossfadeSec, autoPlayEnabled, fastStartMode, normalizeVolume, monoAudio
+            )
+            Toast.makeText(
+                requireContext(),
+                if (checked) "Volume normalization enabled" else "Volume normalization disabled",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        binding.switchMonoAudio.isChecked = monoAudio
+        binding.switchMonoAudio.setOnCheckedChangeListener { _, checked ->
+            monoAudio = checked
+            PlaybackManager.updatePlaybackPreferences(
+                requireContext(), crossfadeSec, autoPlayEnabled, fastStartMode, normalizeVolume, monoAudio
+            )
+            Toast.makeText(
+                requireContext(),
+                if (checked) "Mono audio preference enabled" else "Stereo audio preference enabled",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        binding.btnClearTrackCache.setOnClickListener {
+            val cleared = SpotifySearchEngine.clearTrackCache(requireContext())
+            Toast.makeText(
+                requireContext(),
+                "Cleared track & search cache ($cleared entries)",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -243,10 +297,6 @@ class EqualizerBottomSheet : BottomSheetDialogFragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
-        try {
-            nativeEqualizer?.release()
-            nativeEqualizer = null
-        } catch (_: Exception) {}
         _binding = null
     }
 }

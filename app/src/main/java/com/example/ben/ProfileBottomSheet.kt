@@ -91,6 +91,11 @@ class ProfileBottomSheet : BottomSheetDialogFragment() {
         val playlistsCount = PlaylistManager.getPlaylists().size
         binding.tvProfileLikedCount.text = "$likedCount tracks"
         binding.tvProfilePlaylistsCount.text = "$playlistsCount playlists"
+        binding.tvProfileCloudStatus.text = if (BackendConfig.activeBaseUrl == BackendConfig.CLOUD_BASE_URL) {
+            "● Synced (Cloud Render)"
+        } else {
+            "● Synced (Local :3456)"
+        }
     }
 
     private fun fetchBackendProfile() {

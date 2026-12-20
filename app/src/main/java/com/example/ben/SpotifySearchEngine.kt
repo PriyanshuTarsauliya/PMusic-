@@ -1,8 +1,11 @@
 package com.example.ben
 
+import android.content.Context
+import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -43,12 +46,64 @@ object SpotifySearchEngine {
     )
 
     private val youtubeIdCache = java.util.Collections.synchronizedMap(
-        object : java.util.LinkedHashMap<String, String>(150, 0.75f, true) {
+        object : java.util.LinkedHashMap<String, String>(300, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {
-                return size > 150
+                return size > 300
             }
         }
     )
+
+    private var ytPrefs: SharedPreferences? = null
+
+    fun init(context: Context) {
+        if (ytPrefs != null) return
+        val prefs = context.applicationContext.getSharedPreferences("pmusic_yt_id_cache", Context.MODE_PRIVATE)
+        ytPrefs = prefs
+        try {
+            prefs.all.forEach { (k, v) ->
+                if (v is String && v.length == 11) {
+                    youtubeIdCache[k] = v
+                }
+            }
+            defaultCuratedSongs.forEach { s ->
+                val v = s.youtubeId
+                if (!v.isNullOrBlank()) {
+                    val songKey = buildCacheKey(s.artist, s.title)
+                    youtubeIdCache[songKey] = v
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    fun buildCacheKey(artist: String, title: String): String {
+        return "${artist.trim()} ${title.trim()}".trim().lowercase(Locale.ROOT)
+    }
+
+    fun clearTrackCache(context: Context): Int {
+        val prefs = ytPrefs ?: context.applicationContext.getSharedPreferences("pmusic_yt_id_cache", Context.MODE_PRIVATE).also {
+            ytPrefs = it
+        }
+        val clearedCount = maxOf(youtubeIdCache.size, prefs.all.size) + searchCache.size
+        youtubeIdCache.clear()
+        searchCache.clear()
+        lyricsCache.clear()
+        try {
+            prefs.edit().clear().apply()
+        } catch (_: Exception) {}
+        return clearedCount
+    }
+
+    private fun cacheYouTubeId(key: String, videoId: String) {
+        youtubeIdCache[key] = videoId
+        try {
+            ytPrefs?.edit()?.putString(key, videoId)?.apply()
+        } catch (_: Exception) {}
+    }
+
+    fun getCachedYouTubeId(artist: String, title: String): String? {
+        val songKey = buildCacheKey(artist, title)
+        return youtubeIdCache[songKey] ?: try { ytPrefs?.getString(songKey, null) } catch (_: Exception) { null }
+    }
 
     val defaultCuratedSongs = listOf(
         Song(
@@ -58,7 +113,7 @@ object SpotifySearchEngine {
             album = "After Hours",
             durationFormatted = "3:20",
             audioUrl = "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview116/v4/bc/c7/24/bcc724f1-6a2c-7357-61c3-caef795610ea/mzaf_10793132646399080649.plus.aac.p.m4a",
-            artworkUrl = "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/a4/bc/58/a4bc5824-2c67-6869-79a0-2f10b28498f3/20UMGIM10357.rgb.jpg/400x400bb.jpg",
+            artworkUrl = "https://i.ytimg.com/vi/fHI8X4OXluQ/hqdefault.jpg",
             popularity = 98,
             youtubeId = "fHI8X4OXluQ",
         ),
@@ -69,7 +124,7 @@ object SpotifySearchEngine {
             album = "Starboy",
             durationFormatted = "3:50",
             audioUrl = "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/11/71/d6/1171d6ad-3c96-e027-2af6-58028426588c/mzaf_15137631797407745471.plus.aac.p.m4a",
-            artworkUrl = "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/91/9f/bf/919fbfec-3044-8fa2-6800-4b2a47290f84/16UMGIM60447.rgb.jpg/400x400bb.jpg",
+            artworkUrl = "https://i.ytimg.com/vi/34Na4j8AVgA/hqdefault.jpg",
             popularity = 95,
             youtubeId = "34Na4j8AVgA",
         ),
@@ -231,7 +286,7 @@ object SpotifySearchEngine {
 
     init {
         defaultCuratedSongs.forEach { song ->
-            val key = "${song.artist} ${song.title}".trim().lowercase(Locale.ROOT)
+            val key = buildCacheKey(song.artist, song.title)
             song.youtubeId?.let { yId ->
                 youtubeIdCache.put(key, yId)
             }
@@ -242,8 +297,8 @@ object SpotifySearchEngine {
     private var latestQuery: String = ""
 
     fun resolveYouTubeId(artist: String, title: String, onResult: (String?) -> Unit) {
-        val cacheKey = "$artist $title".trim().lowercase(Locale.ROOT)
-        val cached = youtubeIdCache.get(cacheKey)
+        val cacheKey = buildCacheKey(artist, title)
+        val cached = getCachedYouTubeId(artist, title)
         if (cached != null) {
             onResult(cached)
             return
@@ -253,23 +308,30 @@ object SpotifySearchEngine {
             var videoId: String? = null
             var conn: HttpURLConnection? = null
             try {
-                // 1. Fast server-side resolver check (with cache sharing across Web & Android)
+                // 1. Fast server-side resolver check with automatic local->cloud failover
                 try {
                     val serverQ = URLEncoder.encode("$artist $title", "UTF-8")
-                    val serverUrl = URL(BackendConfig.getUrl("/api/resolve-full-song?q=$serverQ"))
-                    val sConn = serverUrl.openConnection() as HttpURLConnection
-                    sConn.connectTimeout = 1200
-                    sConn.readTimeout = 1200
-                    if (sConn.responseCode == 200) {
-                        val text = sConn.inputStream.bufferedReader().use { it.readText() }
+                    val text = BackendConfig.executeWithFailover("/api/resolve-full-song?q=$serverQ") { fullUrl ->
+                        val sConn = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 1500
+                            readTimeout = 2000
+                        }
+                        try {
+                            if (sConn.responseCode == 200) {
+                                sConn.inputStream.bufferedReader().use { it.readText() }
+                            } else ""
+                        } finally {
+                            sConn.disconnect()
+                        }
+                    }
+                    if (text.isNotBlank()) {
                         val json = JSONObject(text)
                         val vId = json.optString("videoId", "")
                         if (vId.isNotBlank()) {
                             videoId = vId
-                            youtubeIdCache.put(cacheKey, videoId)
+                            cacheYouTubeId(cacheKey, vId)
                         }
                     }
-                    sConn.disconnect()
                 } catch (e: Exception) {}
 
                 // 2. Direct fallback scraping if server is offline or returned no video
@@ -277,8 +339,8 @@ object SpotifySearchEngine {
                     val q = URLEncoder.encode("$artist $title official audio", "UTF-8")
                     val url = URL("https://www.youtube.com/results?search_query=$q")
                     conn = url.openConnection() as HttpURLConnection
-                    conn.connectTimeout = 4000
-                    conn.readTimeout = 4000
+                    conn.connectTimeout = 3500
+                    conn.readTimeout = 3500
                     conn.setRequestProperty(
                         "User-Agent",
                         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -297,7 +359,7 @@ object SpotifySearchEngine {
                         val m = regexJson.find(html) ?: regexWatch.find(html)
                         videoId = m?.groupValues?.get(1)
                         if (videoId != null) {
-                            youtubeIdCache.put(cacheKey, videoId)
+                            cacheYouTubeId(cacheKey, videoId)
                         }
                     }
                 }
@@ -307,6 +369,134 @@ object SpotifySearchEngine {
             }
 
             postToMain { onResult(videoId) }
+        }
+    }
+
+    fun resolveBatchAsync(songs: List<Song>, maxCount: Int = 12) {
+        val unresolved = songs.filter { s ->
+            if (s.id.startsWith("local-") || s.audioUrl.startsWith("content://") || s.audioUrl.startsWith("file://")) {
+                return@filter false
+            }
+            if (!s.youtubeId.isNullOrBlank()) return@filter false
+            val cached = getCachedYouTubeId(s.artist, s.title)
+            if (!cached.isNullOrBlank()) {
+                s.youtubeId = cached
+                return@filter false
+            }
+            true
+        }.take(maxCount)
+        if (unresolved.isEmpty()) return
+
+        executor.execute {
+            try {
+                val queries = JSONArray()
+                val queryToSong = mutableMapOf<String, Song>()
+                unresolved.forEach { s ->
+                    val q = "${s.artist} ${s.title}".trim()
+                    if (q.isNotBlank() && !queryToSong.containsKey(q)) {
+                        queries.put(q)
+                        queryToSong[q] = s
+                    }
+                }
+                if (queries.length() == 0) return@execute
+
+                val body = JSONObject().put("queries", queries).toString()
+                val resp = BackendConfig.executeWithFailover("/api/resolve-batch") { fullUrl ->
+                    val conn = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 2000
+                        readTimeout = 4000
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                    }
+                    try {
+                        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                        if (conn.responseCode == 200) {
+                            conn.inputStream.bufferedReader().use { it.readText() }
+                        } else ""
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
+                if (resp.isNotBlank()) {
+                    val json = JSONObject(resp)
+                    val results = json.optJSONObject("results")
+                    results?.keys()?.forEach { q ->
+                        val vid = results.optString(q, "")
+                        if (vid.isNotBlank()) {
+                            queryToSong[q]?.let { s ->
+                                s.youtubeId = vid
+                                val cacheKey = buildCacheKey(s.artist, s.title)
+                                cacheYouTubeId(cacheKey, vid)
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun fetchRadioTracks(artist: String, track: String, onResult: (List<Song>) -> Unit) {
+        executor.execute {
+            val radioSongs = mutableListOf<Song>()
+            try {
+                val encTrack = URLEncoder.encode(track, "UTF-8")
+                val encArtist = URLEncoder.encode(artist, "UTF-8")
+                val text = BackendConfig.executeWithFailover("/api/radio?track=$encTrack&artist=$encArtist&limit=18") { fullUrl ->
+                    val conn = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 2500
+                        readTimeout = 4000
+                    }
+                    try {
+                        if (conn.responseCode == 200) conn.inputStream.bufferedReader().use { it.readText() } else ""
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
+                if (text.isNotBlank()) {
+                    val json = JSONObject(text)
+                    val tracksArr = json.optJSONArray("tracks")
+                    if (tracksArr != null) {
+                        for (i in 0 until tracksArr.length()) {
+                            val item = tracksArr.optJSONObject(i) ?: continue
+                            val id = item.optString("id", "radio-$i")
+                            val name = item.optString("name", "")
+                            val art = item.optString("artist", artist)
+                            val alb = item.optString("album", "Radio Mix")
+                            val durFmt = item.optString("durationFormatted", "3:20")
+                            val previewUrl = item.optString("previewUrl", "")
+                            val artwork = item.optString("artwork", "")
+                            val ytId = item.optString("youtubeId", "")
+                            val durSec = item.optLong("duration", 180L)
+                            if (ytId.isNotBlank()) {
+                                cacheYouTubeId(buildCacheKey(art, name), ytId)
+                            }
+                            if (name.isNotBlank()) {
+                                radioSongs.add(
+                                    Song(
+                                        id = id,
+                                        title = name,
+                                        artist = art,
+                                        album = alb,
+                                        durationFormatted = durFmt,
+                                        audioUrl = if (previewUrl.isNotBlank()) previewUrl else if (ytId.isNotBlank()) "https://www.youtube.com/watch?v=$ytId" else "",
+                                        artworkUrl = artwork,
+                                        youtubeId = ytId.takeIf { it.isNotBlank() },
+                                        durationMs = durSec * 1000L
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+
+            val result = if (radioSongs.isNotEmpty()) radioSongs else {
+                defaultCuratedSongs.filter { !it.title.equals(track, true) }.shuffled()
+            }
+            resolveBatchAsync(result, 8)
+            postToMain { onResult(result) }
         }
     }
 
@@ -370,7 +560,7 @@ object SpotifySearchEngine {
                                     }
                                     val durationStr = videoRenderer.optJSONObject("lengthText")?.optString("simpleText", "3:45") ?: "3:45"
                                     
-                                    val songKey = "$artist $title".trim().lowercase(Locale.ROOT)
+                                    val songKey = buildCacheKey(artist, title)
                                     youtubeIdCache.put(songKey, videoId)
                                     list.add(
                                         Song(
@@ -452,16 +642,23 @@ object SpotifySearchEngine {
             val isHindi = isHindiQuery(trimmed)
             val encoded = URLEncoder.encode(trimmed, "UTF-8")
 
-            // 1. Primary: PMusic Multi-Source Backend (YouTube Music + iTunes + Hindi intelligence)
+            // 1. Primary: PMusic Multi-Source Backend (with local -> cloud failover)
             try {
-                val serverSearchUrl = "${BackendConfig.getUrl("/api/search")}?q=$encoded&source=${if (isHindi) "youtube" else "auto"}&limit=50"
-                val sConn = (URL(serverSearchUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 3000
-                    readTimeout = 3000
-                    requestMethod = "GET"
+                val sText = BackendConfig.executeWithFailover(
+                    "/api/search?q=$encoded&source=${if (isHindi) "youtube" else "auto"}&limit=50"
+                ) { fullUrl ->
+                    val sConn = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 2500
+                        readTimeout = 3500
+                        requestMethod = "GET"
+                    }
+                    try {
+                        if (sConn.responseCode == 200) sConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() } else ""
+                    } finally {
+                        sConn.disconnect()
+                    }
                 }
-                if (sConn.responseCode == 200) {
-                    val sText = sConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                if (sText.isNotBlank()) {
                     val sJson = JSONObject(sText)
                     val tracksArr = sJson.optJSONArray("tracks")
                     if (tracksArr != null) {
@@ -478,8 +675,8 @@ object SpotifySearchEngine {
                             val durationSec = item.optLong("duration", 180L)
 
                             if (youtubeId.isNotBlank()) {
-                                val songKey = "$artist $name".trim().lowercase(Locale.ROOT)
-                                youtubeIdCache.put(songKey, youtubeId)
+                                val songKey = buildCacheKey(artist, name)
+                                cacheYouTubeId(songKey, youtubeId)
                             }
 
                             if (name.isNotBlank()) {
@@ -500,9 +697,8 @@ object SpotifySearchEngine {
                         }
                     }
                 }
-                sConn.disconnect()
             } catch (e: Exception) {
-                // Backend proxy error or running on device without host port-forwarding
+                // Backend proxy error or running offline
             }
 
             // 2. Client-side fallback if backend returned nothing
@@ -553,7 +749,7 @@ object SpotifySearchEngine {
                                     val artworkHighRes = artworkRaw.replace("100x100bb.jpg", "400x400bb.jpg")
                                     val durationMs = item.optLong("trackTimeMillis", 180000L)
                                     val durationFormatted = formatDuration(durationMs)
-                                    val songKey = "$artistName $trackName".trim().lowercase(Locale.ROOT)
+                                    val songKey = buildCacheKey(artistName, trackName)
                                     val knownYtId = youtubeIdCache.get(songKey)
 
                                     if (trackName.isNotBlank() && previewUrl.isNotBlank()) {
@@ -591,6 +787,7 @@ object SpotifySearchEngine {
             }
 
             searchCache.put(cacheKey, finalSongs)
+            resolveBatchAsync(finalSongs, 10)
 
             UbiTelemetryManager.log(
                 "desktop-find.resultsLoaded",
@@ -683,24 +880,28 @@ object SpotifySearchEngine {
             var synced: String? = null
             var plain: String? = null
 
-            // 1. Try local cluster backend first
+            // 1. Try backend with automatic failover first
             try {
                 val encTrack = URLEncoder.encode(track, "UTF-8")
                 val encArtist = URLEncoder.encode(artist, "UTF-8")
-                val url = URL(BackendConfig.getUrl("/api/lyrics?track=$encTrack&artist=$encArtist"))
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 2500
-                    readTimeout = 2500
+                val body = BackendConfig.executeWithFailover("/api/lyrics?track=$encTrack&artist=$encArtist") { fullUrl ->
+                    val conn = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 2000
+                        readTimeout = 2500
+                    }
+                    try {
+                        if (conn.responseCode == 200) conn.inputStream.bufferedReader().use { it.readText() } else ""
+                    } finally {
+                        conn.disconnect()
+                    }
                 }
-                if (conn.responseCode == 200) {
-                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                if (body.isNotBlank()) {
                     val json = JSONObject(body)
                     if (json.optBoolean("found", false)) {
                         synced = json.optString("syncedLyrics", "").takeIf { it.isNotBlank() }
                         plain = json.optString("plainLyrics", "").takeIf { it.isNotBlank() }
                     }
                 }
-                conn.disconnect()
             } catch (_: Exception) {}
 
             // 2. Fallback to direct LRCLIB API if server unreachable or not found
@@ -731,6 +932,151 @@ object SpotifySearchEngine {
             postToMain {
                 onResult(synced, plain)
             }
+        }
+    }
+
+    private fun httpGetWithFailover(endpointPath: String, timeoutMs: Int = 3500): String {
+        return BackendConfig.executeWithFailover(endpointPath) { fullUrl ->
+            val conn = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 2500
+                readTimeout = timeoutMs
+            }
+            try {
+                if (conn.responseCode == 200) {
+                    conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                } else ""
+            } finally {
+                conn.disconnect()
+            }
+        }
+    }
+
+    fun fetchMadeForYou(
+        artists: List<String> = emptyList(),
+        seed: String = "",
+        onResult: (List<MadeForYouMix>) -> Unit
+    ) {
+        executor.execute {
+            val mixes = try {
+                val cleanArtists = artists.map { SpotifyParityParsers.extractPrimaryArtistName(it) }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .take(6)
+                    .joinToString(",")
+                val encArtists = URLEncoder.encode(cleanArtists, "UTF-8")
+                val encSeed = URLEncoder.encode(seed, "UTF-8")
+                val body = httpGetWithFailover("/api/made-for-you?artists=$encArtists&seed=$encSeed", 4000)
+                SpotifyParityParsers.parseMadeForYouJson(body)
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val finalMixes = mixes.ifEmpty { SpotifyParityParsers.buildOfflineMadeForYou(defaultCuratedSongs) }
+            finalMixes.flatMap { it.tracks }.forEach { s ->
+                val yId = s.youtubeId
+                if (!yId.isNullOrBlank()) {
+                    cacheYouTubeId(buildCacheKey(s.artist, s.title), yId)
+                }
+            }
+            resolveBatchAsync(finalMixes.flatMap { it.tracks }, 12)
+            postToMain { onResult(finalMixes) }
+        }
+    }
+
+    fun fetchWhatsNew(
+        artists: List<String> = emptyList(),
+        onResult: (List<WhatsNewRelease>) -> Unit
+    ) {
+        executor.execute {
+            val items = try {
+                val cleanArtists = artists.map { SpotifyParityParsers.extractPrimaryArtistName(it) }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .take(8)
+                    .joinToString(",")
+                val encArtists = URLEncoder.encode(cleanArtists, "UTF-8")
+                val body = httpGetWithFailover("/api/whats-new?artists=$encArtists", 4000)
+                SpotifyParityParsers.parseWhatsNewJson(body)
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val finalItems = items.ifEmpty { SpotifyParityParsers.buildOfflineWhatsNew(defaultCuratedSongs) }
+            finalItems.forEach { item ->
+                val yId = item.song.youtubeId
+                if (!yId.isNullOrBlank()) {
+                    cacheYouTubeId(buildCacheKey(item.song.artist, item.song.title), yId)
+                }
+            }
+            resolveBatchAsync(finalItems.map { it.song }, 10)
+            postToMain { onResult(finalItems) }
+        }
+    }
+
+    fun fetchArtistProfile(artistName: String, onResult: (ArtistProfile) -> Unit) {
+        val primary = SpotifyParityParsers.extractPrimaryArtistName(artistName)
+        executor.execute {
+            val parsed = try {
+                val encName = URLEncoder.encode(primary, "UTF-8")
+                val body = httpGetWithFailover("/api/artist-profile?name=$encName", 4000)
+                SpotifyParityParsers.parseArtistProfileJson(body, primary)
+            } catch (_: Exception) {
+                null
+            }
+            val finalProfile = parsed ?: SpotifyParityParsers.buildFallbackArtistProfile(primary, defaultCuratedSongs)
+            finalProfile.topTracks.forEach { s ->
+                val yId = s.youtubeId
+                if (!yId.isNullOrBlank()) {
+                    cacheYouTubeId(buildCacheKey(s.artist, s.title), yId)
+                }
+            }
+            resolveBatchAsync(finalProfile.topTracks, 10)
+            postToMain { onResult(finalProfile) }
+        }
+    }
+
+    fun fetchAlbumTracks(albumTitle: String, artistName: String, onResult: (List<Song>) -> Unit) {
+        val primary = SpotifyParityParsers.extractPrimaryArtistName(artistName)
+        executor.execute {
+            val fetched = mutableListOf<Song>()
+            try {
+                val q = URLEncoder.encode("$primary $albumTitle".trim(), "UTF-8")
+                val body = httpGetWithFailover("/api/search?q=$q&limit=30", 3500)
+                if (body.isNotBlank()) {
+                    val json = JSONObject(body)
+                    fetched.addAll(SpotifyParityParsers.parseSongArray(json.optJSONArray("tracks")))
+                }
+            } catch (_: Exception) {}
+
+            if (fetched.isEmpty()) {
+                try {
+                    val q = URLEncoder.encode("$primary $albumTitle".trim(), "UTF-8")
+                    val conn = (URL("https://itunes.apple.com/search?term=$q&entity=song&limit=25").openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 3000
+                        readTimeout = 3000
+                        setRequestProperty("User-Agent", "Spotify-REA/1.305.3058.0 Android")
+                    }
+                    if (conn.responseCode == 200) {
+                        val txt = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        val res = JSONObject(txt).optJSONArray("results")
+                        fetched.addAll(SpotifyParityParsers.parseSongArray(res))
+                    }
+                    conn.disconnect()
+                } catch (_: Exception) {}
+            }
+
+            val exactAlbumMatches = fetched.filter { it.album.contains(albumTitle, ignoreCase = true) }
+            val curatedAlbumMatches = defaultCuratedSongs.filter {
+                it.album.contains(albumTitle, ignoreCase = true) ||
+                    (it.artist.contains(primary, ignoreCase = true) && albumTitle.equals("Single", true))
+            }
+            val result = when {
+                exactAlbumMatches.isNotEmpty() -> exactAlbumMatches
+                fetched.isNotEmpty() -> fetched.take(15)
+                curatedAlbumMatches.isNotEmpty() -> curatedAlbumMatches
+                else -> defaultCuratedSongs.filter { it.artist.contains(primary, ignoreCase = true) }.ifEmpty { defaultCuratedSongs.take(6) }
+            }
+            resolveBatchAsync(result, 10)
+            postToMain { onResult(result) }
         }
     }
 }

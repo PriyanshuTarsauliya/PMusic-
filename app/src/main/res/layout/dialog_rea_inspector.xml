@@ -30,7 +30,7 @@
             android:layout_height="36dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Close"
-            android:src="@drawable/ic_logout" />
+            android:src="@drawable/ic_close" />
     </LinearLayout>
 
     <ScrollView

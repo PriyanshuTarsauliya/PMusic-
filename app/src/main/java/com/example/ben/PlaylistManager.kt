@@ -22,7 +22,7 @@ object PlaylistManager {
     private fun postToMain(action: () -> Unit) {
         try {
             Handler(Looper.getMainLooper()).post(action)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             action.invoke()
         }
     }
@@ -102,6 +102,56 @@ object PlaylistManager {
         return removed
     }
 
+    fun applyMetaUpdate(
+        playlist: Playlist,
+        newTitle: String,
+        newDescription: String? = null,
+        newArtworkUrl: String? = null
+    ): Boolean {
+        val cleanTitle = newTitle.trim()
+        if (cleanTitle.isBlank()) return false
+        playlist.title = cleanTitle
+        if (newDescription != null) {
+            playlist.description = newDescription.trim().ifBlank { "Created by you" }
+        }
+        if (!newArtworkUrl.isNullOrBlank()) {
+            playlist.artworkUrl = newArtworkUrl.trim()
+        }
+        return true
+    }
+
+    fun applyTrackReorder(tracks: MutableList<Song>, fromIndex: Int, toIndex: Int): Boolean {
+        if (fromIndex !in tracks.indices || toIndex !in tracks.indices || fromIndex == toIndex) {
+            return false
+        }
+        val moved = tracks.removeAt(fromIndex)
+        tracks.add(toIndex, moved)
+        return true
+    }
+
+    fun renamePlaylist(
+        playlistId: String,
+        newTitle: String,
+        newDescription: String? = null,
+        newArtworkUrl: String? = null
+    ): Boolean {
+        val pl = playlists.find { it.id == playlistId } ?: return false
+        if (!applyMetaUpdate(pl, newTitle, newDescription, newArtworkUrl)) return false
+        saveToPrefs()
+        notifyChanged()
+        syncUpdateMetaWithBackend(pl)
+        return true
+    }
+
+    fun reorderTrack(playlistId: String, fromIndex: Int, toIndex: Int): Boolean {
+        val pl = playlists.find { it.id == playlistId } ?: return false
+        if (!applyTrackReorder(pl.tracks, fromIndex, toIndex)) return false
+        saveToPrefs()
+        notifyChanged()
+        syncReorderTrackWithBackend(playlistId, fromIndex, toIndex)
+        return true
+    }
+
     fun deletePlaylist(playlistId: String): Boolean {
         val removed = playlists.removeAll { it.id == playlistId }
         if (removed) {
@@ -131,7 +181,7 @@ object PlaylistManager {
                 id = "pl-favorites",
                 title = "My Daily Favorites",
                 description = "Handpicked tracks for daily listening",
-                artworkUrl = "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/a4/bc/58/a4bc5824-2c67-6869-79a0-2f10b28498f3/20UMGIM10357.rgb.jpg/400x400bb.jpg",
+                artworkUrl = "https://i.ytimg.com/vi/fHI8X4OXluQ/hqdefault.jpg",
                 curator = "You",
                 tracks = SpotifySearchEngine.defaultCuratedSongs.take(4).toMutableList()
             )
@@ -299,6 +349,49 @@ object PlaylistManager {
                 conn.disconnect()
             } catch (_: Exception) {}
         }
+    }
+
+    private fun postPlaylistAction(payload: JSONObject) {
+        executor.execute {
+            try {
+                BackendConfig.executeWithFailover("/api/user/playlists") { fullUrl ->
+                    val conn = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 3000
+                        readTimeout = 3000
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                    }
+                    try {
+                        conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                        conn.responseCode
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun syncUpdateMetaWithBackend(pl: Playlist) {
+        val payload = JSONObject().apply {
+            put("action", "updateMeta")
+            put("playlistId", pl.id)
+            put("title", pl.title)
+            put("description", pl.description)
+            put("artwork", pl.artworkUrl)
+        }
+        postPlaylistAction(payload)
+    }
+
+    private fun syncReorderTrackWithBackend(playlistId: String, fromIndex: Int, toIndex: Int) {
+        val payload = JSONObject().apply {
+            put("action", "reorderTrack")
+            put("playlistId", playlistId)
+            put("fromIndex", fromIndex)
+            put("toIndex", toIndex)
+        }
+        postPlaylistAction(payload)
     }
 
     private fun syncDeleteWithBackend(playlistId: String) {

@@ -39,11 +39,13 @@ class SongAdapter(
         // Load album artwork
         ImageLoader.load(song.artworkUrl, holder.binding.imgSongThumb)
 
-        // Highlight if currently playing
+        // Highlight if currently playing with Spotify green title + playing bars indicator
         val isCurrent = PlaybackManager.currentSong?.id == song.id
         holder.binding.tvSongTitle.setTextColor(if (isCurrent) ContextCompat.getColor(context, R.color.spotify_green) else ContextCompat.getColor(context, R.color.spotify_white))
+        holder.binding.imgPlayingIndicator.visibility = if (isCurrent) android.view.View.VISIBLE else android.view.View.GONE
 
-        // Like button tint
+        // Like button outline vs filled state
+        holder.binding.btnLike.setImageResource(if (song.isLiked) R.drawable.ic_heart else R.drawable.ic_heart_outline)
         holder.binding.btnLike.setColorFilter(if (song.isLiked) ContextCompat.getColor(context, R.color.spotify_green) else ContextCompat.getColor(context, R.color.spotify_subdued))
 
         holder.binding.btnLike.setOnClickListener {

@@ -8,6 +8,9 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -20,6 +23,7 @@ import androidx.core.app.NotificationCompat
 class MediaPlaybackService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
+    private var mediaSession: MediaSession? = null
 
     companion object {
         const val CHANNEL_ID = "pmusic_playback_channel"
@@ -73,6 +77,18 @@ class MediaPlaybackService : Service() {
         super.onCreate()
         createNotificationChannel()
 
+        // Initialize framework MediaSession for lock-screen & Bluetooth metadata/controls
+        mediaSession = MediaSession(this, "PMusicMediaSession").apply {
+            setCallback(object : MediaSession.Callback() {
+                override fun onPlay() { PlaybackManager.resume() }
+                override fun onPause() { PlaybackManager.pause() }
+                override fun onSkipToNext() { PlaybackManager.playNext() }
+                override fun onSkipToPrevious() { PlaybackManager.playPrevious() }
+                override fun onSeekTo(pos: Long) { PlaybackManager.seekTo(pos.toInt()) }
+            })
+            isActive = true
+        }
+
         // Acquire WakeLock so CPU keeps running when phone locks
         val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
         wakeLock = powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "PMusic::MediaPlaybackWakeLock")?.apply {
@@ -91,6 +107,7 @@ class MediaPlaybackService : Service() {
                 val isPlaying = intent.getBooleanExtra("isPlaying", true)
 
                 wakeLock?.acquire(24 * 60 * 60 * 1000L) // 24hr safeguard
+                updateMediaSessionState(title, artist, album, isPlaying)
                 val notification = buildNotification(title, artist, album, isPlaying)
                 startForeground(NOTIFICATION_ID, notification)
             }
@@ -107,6 +124,7 @@ class MediaPlaybackService : Service() {
                     if (wakeLock?.isHeld == true) wakeLock?.release()
                 }
 
+                updateMediaSessionState(title, artist, album, isPlaying)
                 val notification = buildNotification(title, artist, album, isPlaying)
                 val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 manager?.notify(NOTIFICATION_ID, notification)
@@ -210,7 +228,35 @@ class MediaPlaybackService : Service() {
             .build()
     }
 
+    private fun updateMediaSessionState(title: String, artist: String, album: String, isPlaying: Boolean) {
+        try {
+            val session = mediaSession ?: return
+            session.setMetadata(
+                MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+                    .putString(MediaMetadata.METADATA_KEY_ALBUM, album.ifBlank { "PMusic" })
+                    .build()
+            )
+            val stateCode = if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+            val actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
+                PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SKIP_TO_NEXT or
+                PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SEEK_TO
+            session.setPlaybackState(
+                PlaybackState.Builder()
+                    .setActions(actions)
+                    .setState(stateCode, PlaybackState.PLAYBACK_POSITION_UNKNOWN, PlaybackManager.playbackSpeed)
+                    .build()
+            )
+        } catch (_: Exception) {}
+    }
+
     override fun onDestroy() {
+        try {
+            mediaSession?.isActive = false
+            mediaSession?.release()
+            mediaSession = null
+        } catch (_: Exception) {}
         if (wakeLock?.isHeld == true) {
             wakeLock?.release()
         }

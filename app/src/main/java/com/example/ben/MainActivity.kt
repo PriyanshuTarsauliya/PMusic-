@@ -4,10 +4,14 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import android.speech.RecognizerIntent
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -19,10 +23,12 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.cardview.widget.CardView
 import androidx.core.content.ContextCompat
 import androidx.core.widget.doOnTextChanged
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.example.ben.databinding.ActivityMainBinding
+import com.example.ben.databinding.ItemSongRowBinding
 import java.util.Calendar
 
 class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
@@ -46,6 +52,18 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
         }
     }
 
+    private val localAudioLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            handleLocalAudioPicked(uri)
+        }
+    }
+
+    private val playlistListener: () -> Unit = { renderCustomPlaylists() }
+    private val artistFollowListener: () -> Unit = { renderFollowedArtists() }
+    private val localAudioListener: () -> Unit = { renderLocalAudioTracks() }
+
     private var currentFilteredSongs = SpotifySearchEngine.defaultCuratedSongs.toList()
     private var displayedSongs = SpotifySearchEngine.defaultCuratedSongs.toList()
     private val searchHandler = Handler(Looper.getMainLooper())
@@ -66,6 +84,11 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        PlaybackManager.initSettings(this)
+        BackendConfig.probeFastestBackend {
+            SpotifySearchEngine.resolveBatchAsync(SpotifySearchEngine.defaultCuratedSongs, 16)
+            loadMadeForYouSection()
+        }
         PlaybackManager.attachWebView(binding.webViewPlayer)
         PlaylistManager.init(this)
         UserLibraryManager.init(this)
@@ -83,6 +106,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
         UserLibraryManager.addListener {
             runOnUiThread {
                 updateLikedSongsCount()
+                updateMiniPlayerLikeUi(PlaybackManager.currentSong)
                 @Suppress("NotifyDataSetChanged")
                 songAdapter.notifyDataSetChanged()
                 if (::homeSongAdapter.isInitialized) {
@@ -152,6 +176,18 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
 
         // Synchronize latest profile in background from backend
         syncProfileFromBackend()
+
+        // Header What's New Bell Icon
+        binding.btnHeaderWhatsNew.setOnClickListener {
+            UbiTelemetryManager.log("hitWhatsNewOpen", "User opened What's New sheet from Header")
+            WhatsNewBottomSheet.newInstance().show(supportFragmentManager, WhatsNewBottomSheet.TAG)
+        }
+
+        // Header Chat / Batch Importer Icon
+        binding.btnHeaderChat.setOnClickListener {
+            UbiTelemetryManager.log("hitChatImportOpen", "User opened Chat Song Importer from Header")
+            ChatImportBottomSheet.newInstance().show(supportFragmentManager, ChatImportBottomSheet.TAG)
+        }
 
         // Open Feedback & Excel Exporter Dialog
         binding.btnFeedback.setOnClickListener {
@@ -443,6 +479,13 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
             }
         }
 
+        // Made For You Carousel (Dynamic + Offline Fallback)
+        binding.btnHomeWhatsNewPill.setOnClickListener {
+            WhatsNewBottomSheet.newInstance().show(supportFragmentManager, WhatsNewBottomSheet.TAG)
+        }
+        renderMadeForYouCarousel(SpotifyParityParsers.buildOfflineMadeForYou(curated))
+        loadMadeForYouSection()
+
         // Recently Played Carousel Cards (Dynamic listening history)
         renderRecentCarousel()
 
@@ -721,10 +764,12 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
     // ==========================================================
     private fun setupLibraryView() {
         updateLikedSongsCount()
-        PlaylistManager.addListener {
-            renderCustomPlaylists()
-        }
+        PlaylistManager.addListener(playlistListener)
+        ArtistFollowManager.addListener(artistFollowListener)
+        LocalAudioManager.addListener(localAudioListener)
         renderCustomPlaylists()
+        renderFollowedArtists()
+        renderLocalAudioTracks()
 
         val curated = SpotifySearchEngine.defaultCuratedSongs
         if (curated.isNotEmpty()) {
@@ -736,6 +781,14 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
 
         binding.btnLibraryAdd.setOnClickListener {
             showCreatePlaylistDialog()
+        }
+
+        binding.btnLibraryLocalAudio.setOnClickListener {
+            openLocalAudioPicker()
+        }
+
+        binding.btnAddLocalAudio.setOnClickListener {
+            openLocalAudioPicker()
         }
 
         binding.btnLibraryImport.setOnClickListener {
@@ -789,14 +842,10 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
             Toast.makeText(this, "Playing Daily Mix 1", Toast.LENGTH_SHORT).show()
         }
         binding.rowLibArtistWeeknd.setOnClickListener {
-            val weekndTracks = curated.filter { it.artist.contains("Weeknd", true) }
-            PlaybackManager.setQueueAndPlay(if (weekndTracks.isNotEmpty()) weekndTracks else curated, 0)
-            Toast.makeText(this, "Playing The Weeknd", Toast.LENGTH_SHORT).show()
+            showArtistDetailDialog("The Weeknd")
         }
         binding.rowLibArtistBillie.setOnClickListener {
-            val billieTracks = curated.filter { it.artist.contains("Billie", true) }
-            PlaybackManager.setQueueAndPlay(if (billieTracks.isNotEmpty()) billieTracks else curated, 0)
-            Toast.makeText(this, "Playing Billie Eilish", Toast.LENGTH_SHORT).show()
+            showArtistDetailDialog("Billie Eilish")
         }
     }
 
@@ -826,7 +875,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
                 setPadding(padH, 0, padH, 0)
                 isClickable = true
                 isFocusable = true
-                setBackgroundResource(android.R.drawable.list_selector_background)
+                val outValue = android.util.TypedValue()
+                context.theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
+                setBackgroundResource(outValue.resourceId)
             }
 
             val card = androidx.cardview.widget.CardView(context).apply {
@@ -880,39 +931,298 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
         }
     }
 
-    private fun showPlaylistDetailDialog(playlist: Playlist) {
-        val context = this
-        val trackNames = if (playlist.tracks.isEmpty()) {
-            arrayOf("No songs yet. Tap 3-dots on any song to add it here!")
-        } else {
-            playlist.tracks.map { "${it.title} - ${it.artist}" }.toTypedArray()
+    private fun loadMadeForYouSection() {
+        val recent = RecentlyPlayedManager.getHistory(this)
+        val followed = ArtistFollowManager.getFollowedArtists(this)
+        val artists = (followed + recent.map { it.artist }).distinct().take(6)
+        val seed = recent.firstOrNull()?.title ?: ""
+        SpotifySearchEngine.fetchMadeForYou(artists, seed) { mixes ->
+            if (!isFinishing && !isDestroyed) {
+                renderMadeForYouCarousel(mixes)
+            }
+        }
+    }
+
+    private fun renderMadeForYouCarousel(mixes: List<MadeForYouMix>) {
+        val container = binding.layoutMadeForYouCarousel
+        container.removeAllViews()
+        val d = resources.displayMetrics.density
+        val cardSize = (146 * d).toInt()
+        val marginEndPx = (14 * d).toInt()
+
+        mixes.forEach { mix ->
+            val col = LinearLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(cardSize, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = marginEndPx
+                }
+                orientation = LinearLayout.VERTICAL
+                isClickable = true
+                isFocusable = true
+                val outValue = android.util.TypedValue()
+                theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
+                setBackgroundResource(outValue.resourceId)
+            }
+
+            val imgCard = CardView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(cardSize, cardSize)
+                radius = 8 * d
+                cardElevation = 3 * d
+                setCardBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.spotify_card))
+            }
+            val frame = android.widget.FrameLayout(this).apply {
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            }
+            val img = ImageView(this).apply {
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+            }
+            ImageLoader.load(mix.artworkUrl ?: mix.tracks.firstOrNull()?.artworkUrl, img)
+            frame.addView(img)
+
+            val badgeView = TextView(this).apply {
+                layoutParams = android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.START
+                ).apply {
+                    val m = (8 * d).toInt()
+                    setMargins(m, m, m, m)
+                }
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_spotify_button)
+                setPadding((8 * d).toInt(), (2 * d).toInt(), (8 * d).toInt(), (2 * d).toInt())
+                text = mix.badge
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.black))
+                textSize = 9f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            }
+            frame.addView(badgeView)
+            imgCard.addView(frame)
+            col.addView(imgCard)
+
+            val tvTitle = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = (8 * d).toInt()
+                }
+                text = mix.title
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.spotify_white))
+                textSize = 13f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            val tvSub = TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = (2 * d).toInt()
+                }
+                text = mix.subtitle
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.spotify_subdued))
+                textSize = 11f
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }
+            col.addView(tvTitle)
+            col.addView(tvSub)
+
+            col.setOnClickListener {
+                val tracks = mix.tracks.ifEmpty { SpotifySearchEngine.defaultCuratedSongs.shuffled().take(8) }
+                PlaybackManager.setQueueAndPlay(tracks, 0)
+                Toast.makeText(this, "Playing ${mix.title} (${tracks.size} tracks)", Toast.LENGTH_SHORT).show()
+            }
+            col.setOnLongClickListener {
+                val tracks = mix.tracks.ifEmpty { SpotifySearchEngine.defaultCuratedSongs }
+                val names = tracks.mapIndexed { i, s -> "${i + 1}. ${s.title} - ${s.artist}" }.toTypedArray()
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(this, R.style.SpotifyAlertDialogTheme)
+                    .setTitle(mix.title)
+                    .setItems(names) { _, which ->
+                        if (which in tracks.indices) PlaybackManager.setQueueAndPlay(tracks, which)
+                    }
+                    .setPositiveButton("Play All") { _, _ -> PlaybackManager.setQueueAndPlay(tracks, 0) }
+                    .setNegativeButton("Close", null)
+                    .show()
+                true
+            }
+            container.addView(col)
+        }
+    }
+
+    private fun openLocalAudioPicker() {
+        try {
+            localAudioLauncher.launch(arrayOf("audio/*"))
+        } catch (e: Exception) {
+            Toast.makeText(this, "Unable to open audio picker: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun handleLocalAudioPicked(uri: Uri) {
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: Exception) {}
+
+        var displayName: String? = null
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) displayName = cursor.getString(idx)
+                }
+            }
+        } catch (_: Exception) {}
+
+        var metaTitle: String? = null
+        var metaArtist: String? = null
+        var metaAlbum: String? = null
+        var durationMs = 0L
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(this, uri)
+            metaTitle = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+            metaArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+            metaAlbum = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+            durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } catch (_: Exception) {
+        } finally {
+            try { retriever.release() } catch (_: Exception) {}
         }
 
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(context, androidx.appcompat.R.style.Theme_AppCompat_Dialog_Alert)
-            .setTitle(playlist.title)
-            .setMessage("${playlist.description} (${playlist.tracks.size} songs)")
-            .setItems(trackNames) { _, which ->
-                if (playlist.tracks.isNotEmpty() && which in playlist.tracks.indices) {
-                    PlaybackManager.setQueueAndPlay(playlist.tracks, which)
-                    Toast.makeText(context, "Playing ${playlist.tracks[which].title}", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setPositiveButton(if (playlist.tracks.isNotEmpty()) "▶ Play All" else "Close") { _, _ ->
-                if (playlist.tracks.isNotEmpty()) {
-                    PlaybackManager.setQueueAndPlay(playlist.tracks, 0)
-                    Toast.makeText(context, "Playing playlist ${playlist.title}", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setNegativeButton("Delete Playlist") { _, _ ->
-                PlaylistManager.deletePlaylist(playlist.id)
-                Toast.makeText(context, "Deleted ${playlist.title}", Toast.LENGTH_SHORT).show()
-            }
-            .create()
+        val song = SpotifyParityParsers.buildLocalSong(
+            uriString = uri.toString(),
+            displayName = displayName,
+            metaTitle = metaTitle,
+            metaArtist = metaArtist,
+            metaAlbum = metaAlbum,
+            durationMs = durationMs
+        )
+        val allLocal = LocalAudioManager.addTrack(this, song)
+        PlaybackManager.setQueueAndPlay(allLocal, 0)
+        Toast.makeText(this, "Playing local audio: ${song.title}", Toast.LENGTH_SHORT).show()
+        UbiTelemetryManager.log("hitLocalAudioPicked", song.title)
+    }
 
-        dialog.show()
+    private fun renderLocalAudioTracks() {
+        val container = binding.layoutLocalAudioTracks
+        container.removeAllViews()
+        val tracks = LocalAudioManager.getTracks(this)
+        binding.tvLocalAudioEmpty.visibility = if (tracks.isEmpty()) View.VISIBLE else View.GONE
+
+        tracks.forEachIndexed { idx, song ->
+            val row = ItemSongRowBinding.inflate(layoutInflater, container, false)
+            row.tvSongTitle.text = song.title
+            row.tvSongArtist.text = "${song.artist} • Local"
+            row.tvDuration.text = song.durationFormatted
+            row.imgSongThumb.setImageResource(R.drawable.ic_folder_music)
+            row.imgSongThumb.setColorFilter(ContextCompat.getColor(this, R.color.spotify_green))
+
+            val isCurrent = PlaybackManager.currentSong?.id == song.id
+            row.tvSongTitle.setTextColor(
+                ContextCompat.getColor(this, if (isCurrent) R.color.spotify_green else R.color.spotify_white)
+            )
+            row.imgPlayingIndicator.visibility = if (isCurrent) View.VISIBLE else View.GONE
+            row.btnLike.visibility = View.GONE
+
+            row.root.setOnClickListener {
+                PlaybackManager.setQueueAndPlay(tracks, idx)
+                Toast.makeText(this, "Playing ${song.title}", Toast.LENGTH_SHORT).show()
+            }
+            row.btnSongMore.setOnClickListener {
+                val actions = arrayOf("Play Now", "Add to Queue", "Equalizer & DSP", "Remove from Local Audio")
+                com.google.android.material.dialog.MaterialAlertDialogBuilder(this, R.style.SpotifyAlertDialogTheme)
+                    .setTitle(song.title)
+                    .setItems(actions) { _, which ->
+                        when (which) {
+                            0 -> PlaybackManager.setQueueAndPlay(tracks, idx)
+                            1 -> PlaybackManager.addToQueue(song)
+                            2 -> EqualizerBottomSheet.newInstance().show(supportFragmentManager, EqualizerBottomSheet.TAG)
+                            3 -> {
+                                LocalAudioManager.removeTrack(this, song.id)
+                                Toast.makeText(this, "Removed ${song.title}", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+            container.addView(row.root)
+        }
+    }
+
+    private fun renderFollowedArtists() {
+        val container = binding.layoutFollowedArtists
+        container.removeAllViews()
+        val followed = ArtistFollowManager.getFollowedArtists(this)
+        val show = followed.isNotEmpty()
+        binding.tvFollowedArtistsHeader.visibility = if (show) View.VISIBLE else View.GONE
+        container.visibility = if (show) View.VISIBLE else View.GONE
+        if (!show) return
+
+        val d = resources.displayMetrics.density
+        followed.forEach { artistName ->
+            val row = LinearLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    (64 * d).toInt()
+                )
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                val padH = (16 * d).toInt()
+                setPadding(padH, 0, padH, 0)
+                isClickable = true
+                isFocusable = true
+                val outValue = android.util.TypedValue()
+                theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
+                setBackgroundResource(outValue.resourceId)
+            }
+
+            val card = CardView(this).apply {
+                val size = (48 * d).toInt()
+                layoutParams = LinearLayout.LayoutParams(size, size)
+                radius = 24 * d
+                cardElevation = 0f
+                setCardBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.spotify_card))
+            }
+            val img = ImageView(this).apply {
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+            }
+            val art = SpotifySearchEngine.defaultCuratedSongs.find { it.artist.contains(artistName, true) }?.artworkUrl
+            ImageLoader.load(art, img)
+            card.addView(img)
+            row.addView(card)
+
+            val textLayout = LinearLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = (14 * d).toInt()
+                }
+                orientation = LinearLayout.VERTICAL
+            }
+            textLayout.addView(TextView(this).apply {
+                text = artistName
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.spotify_white))
+                textSize = 15f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            })
+            textLayout.addView(TextView(this).apply {
+                text = "Artist • Following"
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.spotify_green))
+                textSize = 12f
+            })
+            row.addView(textLayout)
+            row.setOnClickListener { showArtistDetailDialog(artistName) }
+            container.addView(row)
+        }
+    }
+
+    private fun showArtistDetailDialog(artistName: String) {
+        ArtistDetailBottomSheet.newInstance(artistName)
+            .show(supportFragmentManager, ArtistDetailBottomSheet.TAG)
+    }
+
+    private fun showPlaylistDetailDialog(playlist: Playlist) {
+        PlaylistDetailBottomSheet.newInstance(playlist.id)
+            .show(supportFragmentManager, PlaylistDetailBottomSheet.TAG)
     }
 
     private fun applyLibraryFilter(category: String) {
+        val hasFollowed = ArtistFollowManager.getFollowedArtists(this).isNotEmpty()
         when (category) {
             "Playlists" -> {
                 binding.cardLikedSongs.visibility = View.VISIBLE
@@ -922,6 +1232,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
                 binding.tvCustomPlaylistsHeader.visibility = View.VISIBLE
                 binding.rowLibArtistWeeknd.visibility = View.GONE
                 binding.rowLibArtistBillie.visibility = View.GONE
+                binding.tvFollowedArtistsHeader.visibility = View.GONE
+                binding.layoutFollowedArtists.visibility = View.GONE
+                binding.layoutLocalAudioSection.visibility = View.GONE
             }
             "Artists" -> {
                 binding.cardLikedSongs.visibility = View.GONE
@@ -931,6 +1244,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
                 binding.tvCustomPlaylistsHeader.visibility = View.GONE
                 binding.rowLibArtistWeeknd.visibility = View.VISIBLE
                 binding.rowLibArtistBillie.visibility = View.VISIBLE
+                binding.tvFollowedArtistsHeader.visibility = if (hasFollowed) View.VISIBLE else View.GONE
+                binding.layoutFollowedArtists.visibility = if (hasFollowed) View.VISIBLE else View.GONE
+                binding.layoutLocalAudioSection.visibility = View.GONE
             }
             "Albums" -> {
                 binding.cardLikedSongs.visibility = View.GONE
@@ -940,6 +1256,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
                 binding.tvCustomPlaylistsHeader.visibility = View.GONE
                 binding.rowLibArtistWeeknd.visibility = View.GONE
                 binding.rowLibArtistBillie.visibility = View.GONE
+                binding.tvFollowedArtistsHeader.visibility = View.GONE
+                binding.layoutFollowedArtists.visibility = View.GONE
+                binding.layoutLocalAudioSection.visibility = View.GONE
             }
             "Downloaded" -> {
                 binding.cardLikedSongs.visibility = View.VISIBLE
@@ -949,6 +1268,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
                 binding.tvCustomPlaylistsHeader.visibility = View.VISIBLE
                 binding.rowLibArtistWeeknd.visibility = View.GONE
                 binding.rowLibArtistBillie.visibility = View.GONE
+                binding.tvFollowedArtistsHeader.visibility = View.GONE
+                binding.layoutFollowedArtists.visibility = View.GONE
+                binding.layoutLocalAudioSection.visibility = View.VISIBLE
             }
             else -> {
                 binding.cardLikedSongs.visibility = View.VISIBLE
@@ -958,6 +1280,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
                 binding.tvCustomPlaylistsHeader.visibility = View.VISIBLE
                 binding.rowLibArtistWeeknd.visibility = View.VISIBLE
                 binding.rowLibArtistBillie.visibility = View.VISIBLE
+                binding.tvFollowedArtistsHeader.visibility = if (hasFollowed) View.VISIBLE else View.GONE
+                binding.layoutFollowedArtists.visibility = if (hasFollowed) View.VISIBLE else View.GONE
+                binding.layoutLocalAudioSection.visibility = View.VISIBLE
             }
         }
     }
@@ -969,7 +1294,11 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
             "Add to Playlist",
             "Add to Queue",
             "Play Next",
-            "Equalizer & Audio FX",
+            "Go to Artist",
+            "Go to Album",
+            "Go to Song Radio",
+            "Show Credits",
+            "Equalizer & Crossfade",
             likeLabel
         )
 
@@ -987,9 +1316,34 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
                         Toast.makeText(context, "\"${song.title}\" will play next", Toast.LENGTH_SHORT).show()
                     }
                     3 -> {
-                        EqualizerBottomSheet.newInstance().show(supportFragmentManager, EqualizerBottomSheet.TAG)
+                        showArtistDetailDialog(song.artist)
                     }
                     4 -> {
+                        AlbumDetailBottomSheet.newInstance(song.album, song.artist, song.artworkUrl)
+                            .show(supportFragmentManager, AlbumDetailBottomSheet.TAG)
+                    }
+                    5 -> {
+                        Toast.makeText(context, "Starting ${song.title} Radio...", Toast.LENGTH_SHORT).show()
+                        PlaybackManager.startRadio(song)
+                    }
+                    6 -> {
+                        val engine = if (PlaybackManager.isLocalSong(song)) {
+                            "Local Device Audio (MediaPlayer + EQ)"
+                        } else if (!song.youtubeId.isNullOrBlank()) {
+                            "Full Song Stream (${song.youtubeId})"
+                        } else {
+                            "Direct AAC Stream"
+                        }
+                        androidx.appcompat.app.AlertDialog.Builder(context, androidx.appcompat.R.style.Theme_AppCompat_Dialog_Alert)
+                            .setTitle("Song Credits")
+                            .setMessage("Title: ${song.title}\nArtist: ${song.artist}\nAlbum: ${song.album}\nDuration: ${song.durationFormatted}\nSource: $engine")
+                            .setPositiveButton("Close", null)
+                            .show()
+                    }
+                    7 -> {
+                        EqualizerBottomSheet.newInstance().show(supportFragmentManager, EqualizerBottomSheet.TAG)
+                    }
+                    8 -> {
                         UserLibraryManager.toggleLike(song, sessionManager.getAuthToken()) {
                             Toast.makeText(context, if (song.isLiked) "Saved to Liked Songs" else "Removed from Liked Songs", Toast.LENGTH_SHORT).show()
                             updateLikedSongsCount()
@@ -1093,11 +1447,35 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
             binding.playerSeekBar.max = initialSong.getDurationMs()
             binding.playerSeekBar.progress = 0
             ImageLoader.load(initialSong.artworkUrl, binding.imgPlayerThumb)
+            updateMiniPlayerLikeUi(initialSong)
         }
 
         // Tap bottom player bar to expand full Now Playing screen
         binding.bottomPlayerBar.setOnClickListener {
             NowPlayingBottomSheet.newInstance().show(supportFragmentManager, NowPlayingBottomSheet.TAG)
+        }
+
+        binding.btnPlayerLike.setOnClickListener {
+            val current = PlaybackManager.currentSong ?: SpotifySearchEngine.defaultCuratedSongs.firstOrNull()
+            if (current != null) {
+                UserLibraryManager.toggleLike(current, sessionManager.getAuthToken()) {
+                    runOnUiThread {
+                        updateMiniPlayerLikeUi(current)
+                        updateLikedSongsCount()
+                        @Suppress("NotifyDataSetChanged")
+                        songAdapter.notifyDataSetChanged()
+                        if (::homeSongAdapter.isInitialized) {
+                            @Suppress("NotifyDataSetChanged")
+                            homeSongAdapter.notifyDataSetChanged()
+                        }
+                        Toast.makeText(
+                            this,
+                            if (current.isLiked) "Saved to Liked Songs" else "Removed from Liked Songs",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
         }
 
         binding.btnPlayerPlayPause.setOnClickListener {
@@ -1206,7 +1584,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
                         (14 * resources.displayMetrics.density).toInt(),
                         0
                     )
-                    text = "🔍 $q"
+                    text = q
                     setTextColor(ContextCompat.getColor(context, R.color.spotify_white))
                     textSize = 12f
                     isAllCaps = false
@@ -1226,57 +1604,11 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
     }
 
     private fun getRecentlyPlayed(): List<Song> {
-        val raw = getSharedPreferences("pmusic_history_prefs", Context.MODE_PRIVATE)
-            .getString("recently_played_songs", "[]") ?: "[]"
-        val list = mutableListOf<Song>()
-        try {
-            val jsonArr = org.json.JSONArray(raw)
-            for (i in 0 until jsonArr.length()) {
-                val obj = jsonArr.optJSONObject(i) ?: continue
-                val s = Song(
-                    id = obj.optString("id", ""),
-                    title = obj.optString("title", ""),
-                    artist = obj.optString("artist", "Unknown Artist"),
-                    album = obj.optString("album", "Single"),
-                    durationFormatted = obj.optString("durationFormatted", "3:30"),
-                    audioUrl = obj.optString("audioUrl", ""),
-                    artworkUrl = obj.optString("artworkUrl", ""),
-                    isLiked = obj.optBoolean("isLiked", false),
-                    youtubeId = obj.optString("youtubeId", "").takeIf { it.isNotBlank() },
-                    durationMs = obj.optLong("durationMs", 180000L),
-                    popularity = obj.optInt("popularity", 90)
-                )
-                if (s.title.isNotBlank()) list.add(s)
-            }
-        } catch (_: Exception) {}
-        return if (list.isNotEmpty()) list else SpotifySearchEngine.defaultCuratedSongs
+        return RecentlyPlayedManager.getHistoryOrFallback(this)
     }
 
     private fun saveRecentlyPlayed(song: Song) {
-        val list = getRecentlyPlayed().filter { it.title != song.title }.toMutableList()
-        list.add(0, song)
-        val capped = list.take(10)
-        val jsonArr = org.json.JSONArray()
-        capped.forEach { s ->
-            val obj = org.json.JSONObject().apply {
-                put("id", s.id)
-                put("title", s.title)
-                put("artist", s.artist)
-                put("album", s.album)
-                put("durationFormatted", s.durationFormatted)
-                put("audioUrl", s.audioUrl)
-                put("artworkUrl", s.artworkUrl)
-                put("isLiked", s.isLiked)
-                put("youtubeId", s.youtubeId ?: "")
-                put("durationMs", s.getDurationMs())
-                put("popularity", s.popularity)
-            }
-            jsonArr.put(obj)
-        }
-        getSharedPreferences("pmusic_history_prefs", Context.MODE_PRIVATE)
-            .edit()
-            .putString("recently_played_songs", jsonArr.toString())
-            .apply()
+        RecentlyPlayedManager.recordPlay(this, song)
         runOnUiThread {
             renderRecentCarousel()
         }
@@ -1320,6 +1652,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
         binding.playerSeekBar.max = song.getDurationMs()
         binding.playerSeekBar.progress = 0
         ImageLoader.load(song.artworkUrl, binding.imgPlayerThumb)
+        updateMiniPlayerLikeUi(song)
         @Suppress("NotifyDataSetChanged")
         songAdapter.notifyDataSetChanged()
         if (::homeSongAdapter.isInitialized) {
@@ -1328,6 +1661,14 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
         }
         UbiTelemetryManager.log("hitTrackPlayback", "${song.title} by ${song.artist}")
         saveRecentlyPlayed(song)
+    }
+
+    private fun updateMiniPlayerLikeUi(song: Song?) {
+        val liked = song?.isLiked == true
+        binding.btnPlayerLike.setImageResource(if (liked) R.drawable.ic_heart else R.drawable.ic_heart_outline)
+        binding.btnPlayerLike.setColorFilter(
+            ContextCompat.getColor(this, if (liked) R.color.spotify_green else R.color.spotify_subdued)
+        )
     }
 
     override fun onPlaybackStateChanged(isPlaying: Boolean) {
@@ -1400,5 +1741,8 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
         super.onDestroy()
         searchRunnable?.let { searchHandler.removeCallbacks(it) }
         PlaybackManager.removeListener(this)
+        PlaylistManager.removeListener(playlistListener)
+        ArtistFollowManager.removeListener(artistFollowListener)
+        LocalAudioManager.removeListener(localAudioListener)
     }
 }

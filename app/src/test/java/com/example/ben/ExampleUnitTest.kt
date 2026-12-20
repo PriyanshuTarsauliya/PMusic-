@@ -546,4 +546,290 @@ class ExampleUnitTest {
         assertEquals("Blinding Lights", history[0].title)
         assertEquals(3, history.size)
     }
+
+    @Test
+    fun backendConfig_resolvesPathsAndValidatesCrossfadeClamping() {
+        BackendConfig.activeBaseUrl = BackendConfig.LOCAL_BASE_URL
+        assertEquals("http://10.0.2.2:3456/api/resolve-batch", BackendConfig.getUrl("/api/resolve-batch"))
+        assertEquals("http://10.0.2.2:3456/api/radio", BackendConfig.getUrl("api/radio"))
+
+        assertEquals(0, (-4).coerceIn(0, 12))
+        assertEquals(12, 20.coerceIn(0, 12))
+        assertEquals(6, 6.coerceIn(0, 12))
+    }
+
+    @Test
+    fun batchResolveAndRadio_serializeExpectedJsonContracts() {
+        val queries = org.json.JSONArray().apply {
+            put("The Weeknd Blinding Lights")
+            put("Taylor Swift Cruel Summer")
+        }
+        val reqPayload = JSONObject().put("queries", queries)
+        assertEquals(2, reqPayload.getJSONArray("queries").length())
+
+        val radioResp = JSONObject(
+            """{"success":true,"count":1,"tracks":[{"id":"t1","name":"Save Your Tears","artist":"The Weeknd","youtubeId":"XXYlFuWEuKI"}]}"""
+        )
+        assertTrue(radioResp.getBoolean("success"))
+        assertEquals("XXYlFuWEuKI", radioResp.getJSONArray("tracks").getJSONObject(0).getString("youtubeId"))
+    }
+
+    @Test
+    fun madeForYouParser_parsesMixesTracksAndBadges() {
+        val payload = """
+            {
+              "success": true,
+              "mixes": [
+                {
+                  "id": "discover-weekly",
+                  "title": "Discover Weekly",
+                  "subtitle": "The Weeknd, Billie Eilish and more",
+                  "tracks": [
+                    {
+                      "id": "t-dw-1",
+                      "name": "Blinding Lights",
+                      "artist": "The Weeknd",
+                      "album": "After Hours",
+                      "duration": 200,
+                      "durationFormatted": "3:20",
+                      "artwork": "https://i.ytimg.com/vi/fHI8X4OXluQ/hqdefault.jpg",
+                      "youtubeId": "fHI8X4OXluQ"
+                    }
+                  ]
+                },
+                {
+                  "id": "daily-mix-1",
+                  "title": "Daily Mix 1",
+                  "mixNumber": 1,
+                  "artwork": "https://example.com/mix1.jpg",
+                  "tracks": [
+                    {
+                      "id": "t-dm-1",
+                      "title": "Starboy",
+                      "artist": "The Weeknd ft. Daft Punk",
+                      "album": "Starboy",
+                      "durationMs": 230000
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val mixes = SpotifyParityParsers.parseMadeForYouJson(payload)
+        assertEquals(2, mixes.size)
+
+        assertEquals("discover-weekly", mixes[0].id)
+        assertEquals("Discover Weekly", mixes[0].title)
+        assertEquals("WEEKLY", mixes[0].badge)
+        assertEquals("https://i.ytimg.com/vi/fHI8X4OXluQ/hqdefault.jpg", mixes[0].artworkUrl)
+        assertEquals(1, mixes[0].tracks.size)
+        assertEquals("Blinding Lights", mixes[0].tracks[0].title)
+        assertEquals("fHI8X4OXluQ", mixes[0].tracks[0].youtubeId)
+        assertEquals(200000, mixes[0].tracks[0].getDurationMs())
+
+        assertEquals("MIX 1", mixes[1].badge)
+        assertEquals("Starboy", mixes[1].tracks[0].title)
+        assertEquals(230000, mixes[1].tracks[0].getDurationMs())
+    }
+
+    @Test
+    fun madeForYouParser_handlesInvalidJsonAndOfflineFallback() {
+        assertTrue(SpotifyParityParsers.parseMadeForYouJson("").isEmpty())
+        assertTrue(SpotifyParityParsers.parseMadeForYouJson("{not-json").isEmpty())
+
+        val offline = SpotifyParityParsers.buildOfflineMadeForYou(SpotifySearchEngine.defaultCuratedSongs)
+        assertEquals(4, offline.size)
+        assertEquals("Discover Weekly", offline[0].title)
+        assertEquals("Release Radar", offline[1].title)
+        assertEquals("Daily Mix 1", offline[2].title)
+        assertEquals("Daily Mix 2", offline[3].title)
+        assertTrue(offline.all { it.tracks.isNotEmpty() })
+    }
+
+    @Test
+    fun artistProfileParser_parsesFullVerifiedArtistSchema() {
+        val payload = """
+            {
+              "success": true,
+              "name": "The Weeknd",
+              "verified": true,
+              "monthlyListeners": "112.4M",
+              "image": "https://example.com/weeknd.jpg",
+              "bio": "Canadian singer and producer.",
+              "topTracks": [
+                {
+                  "id": "track-1",
+                  "name": "Blinding Lights",
+                  "artist": "The Weeknd",
+                  "album": "After Hours",
+                  "duration": 200,
+                  "youtubeId": "fHI8X4OXluQ"
+                }
+              ],
+              "albums": [
+                {
+                  "id": "alb-1",
+                  "title": "After Hours",
+                  "artist": "The Weeknd",
+                  "year": "2020",
+                  "type": "album",
+                  "artwork": "https://example.com/afterhours.jpg"
+                }
+              ],
+              "singles": [
+                {
+                  "id": "sin-1",
+                  "title": "Dancing In The Flames",
+                  "year": "2024",
+                  "releaseType": "single"
+                }
+              ],
+              "appearsOn": [
+                {
+                  "id": "app-1",
+                  "title": "Heroes & Villains",
+                  "artist": "Metro Boomin",
+                  "year": "2022"
+                }
+              ],
+              "relatedArtists": [
+                {
+                  "name": "Daft Punk",
+                  "image": "https://example.com/daft.jpg",
+                  "followers": "24.1M monthly listeners"
+                },
+                "Ariana Grande"
+              ]
+            }
+        """.trimIndent()
+
+        val profile = SpotifyParityParsers.parseArtistProfileJson(payload, "The Weeknd")
+        assertNotNull(profile)
+        assertEquals("The Weeknd", profile!!.name)
+        assertTrue(profile.verified)
+        assertEquals("112.4M monthly listeners", profile.monthlyListeners)
+        assertEquals("https://example.com/weeknd.jpg", profile.artworkUrl)
+        assertEquals(1, profile.topTracks.size)
+        assertEquals("fHI8X4OXluQ", profile.topTracks[0].youtubeId)
+        assertEquals(1, profile.albums.size)
+        assertEquals("Album", profile.albums[0].type)
+        assertEquals(1, profile.singles.size)
+        assertEquals(1, profile.appearsOn.size)
+        assertEquals(2, profile.relatedArtists.size)
+        assertEquals("Daft Punk", profile.relatedArtists[0].name)
+        assertEquals("Ariana Grande", profile.relatedArtists[1].name)
+    }
+
+    @Test
+    fun whatsNewParser_parsesReleasesAndNormalizesDates() {
+        val payload = """
+            {
+              "success": true,
+              "items": [
+                {
+                  "id": "rel-1",
+                  "title": "BIRDS OF A FEATHER",
+                  "artist": "Billie Eilish",
+                  "album": "HIT ME HARD AND SOFT",
+                  "releaseType": "single",
+                  "releaseDate": "2024-05-17T07:00:00Z",
+                  "artwork": "https://example.com/billie.jpg",
+                  "previewUrl": "https://example.com/preview.m4a",
+                  "youtubeId": "V9PVRfjEBTI",
+                  "duration": 210
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val releases = SpotifyParityParsers.parseWhatsNewJson(payload)
+        assertEquals(1, releases.size)
+        assertEquals("BIRDS OF A FEATHER", releases[0].title)
+        assertEquals("Single", releases[0].releaseType)
+        assertEquals("2024-05-17", releases[0].releaseDate)
+        assertEquals("V9PVRfjEBTI", releases[0].song.youtubeId)
+        assertEquals(210000, releases[0].song.getDurationMs())
+
+        val offline = SpotifyParityParsers.buildOfflineWhatsNew(SpotifySearchEngine.defaultCuratedSongs)
+        assertTrue(offline.isNotEmpty())
+    }
+
+    @Test
+    fun playlistManager_renameAndReorderMutatesStateSafely() {
+        val s1 = Song(id = "s1", title = "Track 1", artist = "Artist A", album = "Alb", durationFormatted = "3:00", audioUrl = "u1")
+        val s2 = Song(id = "s2", title = "Track 2", artist = "Artist B", album = "Alb", durationFormatted = "3:10", audioUrl = "u2")
+        val s3 = Song(id = "s3", title = "Track 3", artist = "Artist C", album = "Alb", durationFormatted = "3:20", audioUrl = "u3")
+        val pl = Playlist(id = "pl-1", title = "Original Name", description = "Old desc", tracks = mutableListOf(s1, s2, s3))
+
+        // Reject blank title rename
+        assertFalse(PlaylistManager.applyMetaUpdate(pl, "   ", "New desc"))
+        assertEquals("Original Name", pl.title)
+
+        // Valid rename + description update
+        assertTrue(PlaylistManager.applyMetaUpdate(pl, "  Chill Coding Mix  ", "  Late night focus  "))
+        assertEquals("Chill Coding Mix", pl.title)
+        assertEquals("Late night focus", pl.description)
+
+        // Move track 2 up to index 0
+        assertTrue(PlaylistManager.applyTrackReorder(pl.tracks, 2, 0))
+        assertEquals(listOf("s3", "s1", "s2"), pl.tracks.map { it.id })
+
+        // Move track 0 down to index 1
+        assertTrue(PlaylistManager.applyTrackReorder(pl.tracks, 0, 1))
+        assertEquals(listOf("s1", "s3", "s2"), pl.tracks.map { it.id })
+
+        // Reject invalid / no-op reorder indices
+        assertFalse(PlaylistManager.applyTrackReorder(pl.tracks, 1, 1))
+        assertFalse(PlaylistManager.applyTrackReorder(pl.tracks, -1, 0))
+        assertFalse(PlaylistManager.applyTrackReorder(pl.tracks, 0, 99))
+    }
+
+    @Test
+    fun queueStateHelper_movesAndRemovesWhilePreservingCurrentIndex() {
+        val s1 = Song(id = "q1", title = "One", artist = "A", album = "Al", durationFormatted = "3:00", audioUrl = "")
+        val s2 = Song(id = "q2", title = "Two", artist = "B", album = "Al", durationFormatted = "3:00", audioUrl = "")
+        val s3 = Song(id = "q3", title = "Three", artist = "C", album = "Al", durationFormatted = "3:00", audioUrl = "")
+        val queue = mutableListOf(s1, s2, s3)
+
+        var currentIndex = 1 // Currently playing s2
+        currentIndex = QueueStateHelper.moveUp(queue, currentIndex, 1)
+        assertEquals(0, currentIndex)
+        assertEquals(listOf("q2", "q1", "q3"), queue.map { it.id })
+
+        currentIndex = QueueStateHelper.moveDown(queue, currentIndex, 0)
+        assertEquals(1, currentIndex)
+        assertEquals(listOf("q1", "q2", "q3"), queue.map { it.id })
+
+        val (removed, nextIdx) = QueueStateHelper.removeAt(queue, currentIndex, 0)
+        assertEquals("q1", removed?.id)
+        assertEquals(0, nextIdx)
+        assertEquals(listOf("q2", "q3"), queue.map { it.id })
+    }
+
+    @Test
+    fun searchEngine_cacheKeyNormalizesCaseAndWhitespace() {
+        val k1 = SpotifySearchEngine.buildCacheKey("  The Weeknd  ", " Blinding Lights ")
+        val k2 = SpotifySearchEngine.buildCacheKey("the weeknd", "BLINDING LIGHTS")
+        assertEquals("the weeknd blinding lights", k1)
+        assertEquals(k1, k2)
+    }
+
+    @Test
+    fun localSongBuilder_extractsFilenameFallbackWhenMetadataMissing() {
+        val song = SpotifyParityParsers.buildLocalSong(
+            uriString = "content://com.android.providers.media/audio/42",
+            displayName = "Midnight_City_Master.mp3",
+            metaTitle = null,
+            metaArtist = "",
+            metaAlbum = null,
+            durationMs = 244000L
+        )
+        assertTrue(song.id.startsWith("local-"))
+        assertEquals("Midnight_City_Master", song.title)
+        assertEquals("Local Device Audio", song.artist)
+        assertEquals("Local Files", song.album)
+        assertEquals("4:04", song.durationFormatted)
+        assertTrue(PlaybackManager.isLocalSong(song))
+    }
 }

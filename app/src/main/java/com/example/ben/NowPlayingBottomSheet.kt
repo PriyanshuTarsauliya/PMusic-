@@ -98,13 +98,63 @@ class NowPlayingBottomSheet : BottomSheetDialogFragment(), PlaybackManager.Playb
         binding.btnNowPlayingLike.setOnClickListener {
             val current = PlaybackManager.currentSong
             if (current != null) {
-                current.isLiked = !current.isLiked
-                updateLikeUi(current.isLiked)
+                val token = SpotifySessionManager(requireContext()).getAuthToken()
+                UserLibraryManager.toggleLike(current, token) {
+                    if (_binding != null) {
+                        updateLikeUi(current.isLiked)
+                        Toast.makeText(
+                            requireContext(),
+                            if (current.isLiked) "Saved to Liked Songs" else "Removed from Liked Songs",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
             }
+        }
+
+        // Audio Devices / Playback Engine Status Dialog (Spotify Connect style)
+        binding.btnNowPlayingDevices.setOnClickListener {
+            showDevicesDialog()
+        }
+
+        // Quick Add to Playlist from Now Playing
+        binding.btnNowPlayingAddToPlaylist.setOnClickListener {
+            val current = PlaybackManager.currentSong
+            if (current != null) {
+                showQuickAddToPlaylistDialog(current)
+            }
+        }
+
+        // Native Android Share Sheet
+        binding.btnNowPlayingShare.setOnClickListener {
+            val current = PlaybackManager.currentSong ?: return@setOnClickListener
+            val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(android.content.Intent.EXTRA_SUBJECT, current.title)
+                putExtra(
+                    android.content.Intent.EXTRA_TEXT,
+                    "Listening to \"${current.title}\" by ${current.artist} on PMusic"
+                )
+            }
+            startActivity(android.content.Intent.createChooser(shareIntent, "Share song"))
         }
 
         binding.btnNowPlayingQueue.setOnClickListener {
             showQueueDialog()
+        }
+
+        binding.tvNowPlayingArtist.setOnClickListener {
+            val current = PlaybackManager.currentSong ?: return@setOnClickListener
+            ArtistDetailBottomSheet.newInstance(current.artist)
+                .show(parentFragmentManager, ArtistDetailBottomSheet.TAG)
+        }
+
+        binding.tvNowPlayingContextTitle.setOnClickListener {
+            val current = PlaybackManager.currentSong ?: return@setOnClickListener
+            if (current.album.isNotBlank()) {
+                AlbumDetailBottomSheet.newInstance(current.album, current.artist, current.artworkUrl)
+                    .show(parentFragmentManager, AlbumDetailBottomSheet.TAG)
+            }
         }
 
         // Equalizer Dialog
@@ -112,9 +162,9 @@ class NowPlayingBottomSheet : BottomSheetDialogFragment(), PlaybackManager.Playb
             EqualizerBottomSheet.newInstance().show(parentFragmentManager, EqualizerBottomSheet.TAG)
         }
 
-        // Sleep Timer
+        // Overflow Menu (Radio, +/-15s Skip, Song Credits, Sleep Timer, EQ & Crossfade)
         binding.btnNowPlayingMore.setOnClickListener {
-            showSleepTimerDialog()
+            showNowPlayingOptionsMenu()
         }
         updateSleepTimerUi()
 
@@ -177,6 +227,7 @@ class NowPlayingBottomSheet : BottomSheetDialogFragment(), PlaybackManager.Playb
 
         ImageLoader.load(song.artworkUrl, binding.imgNowPlayingArt)
         updateLikeUi(song.isLiked)
+        applyAmbientThemeForSong(song)
 
         // Check if sleep timer was set to "end of track"
         if (sleepTimerMode == "end") {
@@ -358,43 +409,74 @@ class NowPlayingBottomSheet : BottomSheetDialogFragment(), PlaybackManager.Playb
     // =========================================================================
 
     private fun showQueueDialog() {
-        val queue = PlaybackManager.queue
-        val current = PlaybackManager.currentSong
-
-        if (queue.isEmpty() && current == null) {
-            Toast.makeText(requireContext(), "Playback queue is empty", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val items = mutableListOf<String>()
-        if (current != null) {
-            items.add("▶ Now Playing: ${current.title} - ${current.artist}")
-        }
-        queue.forEachIndexed { index, song ->
-            val prefix = if (song.id == current?.id) "• [Playing] " else "${index + 1}. "
-            items.add("$prefix${song.title} - ${song.artist}")
-        }
-
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext(), R.style.SpotifyAlertDialogTheme)
-            .setTitle("Play Queue (${queue.size} songs)")
-            .setItems(items.toTypedArray()) { _, which ->
-                val queueTargetIdx = if (current != null) which - 1 else which
-                if (queueTargetIdx in queue.indices) {
-                    PlaybackManager.playSong(queue[queueTargetIdx])
-                    Toast.makeText(requireContext(), "Playing ${queue[queueTargetIdx].title}", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .setPositiveButton("Clear Queue") { _, _ ->
-                PlaybackManager.clearQueue()
-                Toast.makeText(requireContext(), "Queue cleared", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Close", null)
-            .show()
+        QueueBottomSheet.newInstance().show(parentFragmentManager, QueueBottomSheet.TAG)
     }
 
     // =========================================================================
     // SLEEP TIMER ENGINE
     // =========================================================================
+
+    private fun showNowPlayingOptionsMenu() {
+        val current = PlaybackManager.currentSong ?: run {
+            showSleepTimerDialog()
+            return
+        }
+        val items = arrayOf(
+            "Go to Artist",
+            "Go to Album",
+            "Go to Song Radio",
+            "Rewind 15 seconds (-15s)",
+            "Forward 15 seconds (+15s)",
+            "Show Song Credits",
+            "Sleep Timer",
+            "Equalizer & Crossfade"
+        )
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext(), R.style.SpotifyAlertDialogTheme)
+            .setTitle("${current.title} • ${current.artist}")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> {
+                        ArtistDetailBottomSheet.newInstance(current.artist)
+                            .show(parentFragmentManager, ArtistDetailBottomSheet.TAG)
+                    }
+                    1 -> {
+                        AlbumDetailBottomSheet.newInstance(current.album, current.artist, current.artworkUrl)
+                            .show(parentFragmentManager, AlbumDetailBottomSheet.TAG)
+                    }
+                    2 -> {
+                        Toast.makeText(requireContext(), "Starting ${current.title} Radio...", Toast.LENGTH_SHORT).show()
+                        PlaybackManager.startRadio(current)
+                    }
+                    3 -> {
+                        PlaybackManager.seekByMs(-15000)
+                        Toast.makeText(requireContext(), "-15s", Toast.LENGTH_SHORT).show()
+                    }
+                    4 -> {
+                        PlaybackManager.seekByMs(15000)
+                        Toast.makeText(requireContext(), "+15s", Toast.LENGTH_SHORT).show()
+                    }
+                    5 -> {
+                        val engine = if (PlaybackManager.isLocalSong(current)) {
+                            "Local Device Audio (MediaPlayer + EQ)"
+                        } else if (!current.youtubeId.isNullOrBlank()) {
+                            "Full Song Stream (${current.youtubeId})"
+                        } else {
+                            "Direct AAC Stream"
+                        }
+                        val cf = PlaybackManager.crossfadeSec
+                        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext(), R.style.SpotifyAlertDialogTheme)
+                            .setTitle("Song Credits")
+                            .setMessage("Title: ${current.title}\nPerformed by: ${current.artist}\nAlbum: ${current.album}\nDuration: ${current.durationFormatted}\nEngine: $engine\nSpeed: ${PlaybackManager.playbackSpeed}x • Crossfade: ${cf}s")
+                            .setPositiveButton("Close", null)
+                            .show()
+                    }
+                    6 -> showSleepTimerDialog()
+                    7 -> EqualizerBottomSheet.newInstance().show(parentFragmentManager, EqualizerBottomSheet.TAG)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
 
     private fun showSleepTimerDialog() {
         val options = arrayOf(
@@ -511,12 +593,85 @@ class NowPlayingBottomSheet : BottomSheetDialogFragment(), PlaybackManager.Playb
     }
 
     private fun updateLikeUi(isLiked: Boolean) {
+        binding.btnNowPlayingLike.setImageResource(if (isLiked) R.drawable.ic_heart else R.drawable.ic_heart_outline)
         val color = if (isLiked) {
             ContextCompat.getColor(requireContext(), R.color.spotify_green)
         } else {
             ContextCompat.getColor(requireContext(), R.color.spotify_white)
         }
         binding.btnNowPlayingLike.setColorFilter(color)
+    }
+
+    private fun applyAmbientThemeForSong(song: Song) {
+        val palettes = arrayOf(
+            intArrayOf(0xFF1A3A28.toInt(), 0xFF121C16.toInt(), 0xFF214D34.toInt()), // Deep Emerald
+            intArrayOf(0xFF2B244D.toInt(), 0xFF161424.toInt(), 0xFF392E66.toInt()), // Indigo Velvet
+            intArrayOf(0xFF471F2C.toInt(), 0xFF1F1217.toInt(), 0xFF5A2536.toInt()), // Crimson Dusk
+            intArrayOf(0xFF173447.toInt(), 0xFF101B24.toInt(), 0xFF1F445C.toInt()), // Midnight Ocean
+            intArrayOf(0xFF3B2848.toInt(), 0xFF1B1420.toInt(), 0xFF4C335D.toInt()), // Plum Haze
+            intArrayOf(0xFF3D2E18.toInt(), 0xFF1B1610.toInt(), 0xFF523E20.toInt())  // Warm Amber
+        )
+        val idx = kotlin.math.abs((song.title + song.artist).hashCode()) % palettes.size
+        val colors = palettes[idx]
+        val cornerPx = 22f * resources.displayMetrics.density
+        val sheetBg = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(colors[0], colors[1], 0xFF121212.toInt())
+        ).apply {
+            cornerRadii = floatArrayOf(cornerPx, cornerPx, cornerPx, cornerPx, 0f, 0f, 0f, 0f)
+        }
+        binding.layoutNowPlayingRoot.background = sheetBg
+        binding.cardLyrics.setCardBackgroundColor(colors[2])
+    }
+
+    private fun showDevicesDialog() {
+        val engineLabel = if (PlaybackManager.currentSong?.youtubeId != null) {
+            "Full Song Stream (YouTube HD)"
+        } else {
+            "Direct AAC Audio Stream"
+        }
+        val backendLabel = if (BackendConfig.activeBaseUrl == BackendConfig.CLOUD_BASE_URL) {
+            "Cloud Render (Live)"
+        } else {
+            "Local Server (:3456)"
+        }
+        val leaseLabel = if (PlaybackManager.authToken.isNullOrBlank()) {
+            "Local Guest Mode"
+        } else {
+            "Single Active Lease Enabled"
+        }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext(), R.style.SpotifyAlertDialogTheme)
+            .setTitle("Audio Output & Connect")
+            .setMessage("Device: This Android Phone\n\nAudio Engine: $engineLabel\nBackend Node: $backendLabel\nStream Lease: $leaseLabel")
+            .setPositiveButton("Equalizer") { _, _ ->
+                EqualizerBottomSheet.newInstance().show(parentFragmentManager, EqualizerBottomSheet.TAG)
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showQuickAddToPlaylistDialog(song: Song) {
+        val playlists = PlaylistManager.getPlaylists()
+        val items = mutableListOf("+ Create New Playlist")
+        items.addAll(playlists.map { "${it.title} (${it.tracks.size} songs)" })
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext(), R.style.SpotifyAlertDialogTheme)
+            .setTitle("Add to Playlist")
+            .setItems(items.toTypedArray()) { _, which ->
+                if (which == 0) {
+                    val newPl = PlaylistManager.createPlaylist("My Playlist #${playlists.size + 1}", "Created by you", song)
+                    Toast.makeText(requireContext(), "Created \"${newPl.title}\" with ${song.title}", Toast.LENGTH_SHORT).show()
+                } else {
+                    val pl = playlists[which - 1]
+                    val added = PlaylistManager.addSongToPlaylist(pl.id, song)
+                    Toast.makeText(
+                        requireContext(),
+                        if (added) "Added \"${song.title}\" to ${pl.title}" else "\"${song.title}\" is already in ${pl.title}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun formatTime(ms: Int): String {
