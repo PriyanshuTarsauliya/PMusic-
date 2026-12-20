@@ -18,5 +18,6 @@ local.properties
 spotify-search/
 data/refresh_tokens.json
 data/stream_leases.json
+data/resolve_cache.json
 *.tmp
 

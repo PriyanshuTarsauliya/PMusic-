@@ -1,10 +1,11 @@
 // PMusic Android PWA & Desktop Service Worker
-const CACHE_NAME = 'pmusic-cache-v15';
+const CACHE_NAME = 'pmusic-cache-v20';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/styles.css',
   '/app.js',
+  '/spotify-parity.js',
   '/manifest.json'
 ];
 

@@ -10,12 +10,18 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%231ed760'%3E%3Ccircle cx='12' cy='12' r='12'/%3E%3C/svg%3E">
   <link rel="manifest" href="/manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://www.youtube.com">
+  <link rel="preconnect" href="https://www.youtube-nocookie.com">
+  <link rel="preconnect" href="https://i.ytimg.com">
+  <link rel="preconnect" href="https://s.ytimg.com">
+  <link rel="preconnect" href="https://itunes.apple.com">
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="preload" href="styles.css" as="style">
-  <link rel="stylesheet" href="styles.css?v=15">
+  <link rel="preload" href="styles.css?v=20" as="style">
+  <link rel="stylesheet" href="styles.css?v=20">
   <!-- YouTube IFrame API for Real Full-Length Song Playback (loaded asynchronously to eliminate render blocking) -->
   <script src="https://www.youtube.com/iframe_api" async></script>
 </head>
@@ -67,16 +73,42 @@
           </div>
         </div>
 
+        <div class="library-filter-pills" id="sidebar-library-pills" role="tablist" aria-label="Filter your library">
+          <button type="button" class="lib-filter-pill active" data-lib-filter="all" role="tab" aria-selected="true">All</button>
+          <button type="button" class="lib-filter-pill" data-lib-filter="playlists" role="tab" aria-selected="false">Playlists</button>
+          <button type="button" class="lib-filter-pill" data-lib-filter="songs" role="tab" aria-selected="false">Songs</button>
+        </div>
+
+        <div class="library-search-row">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10.533 1.278.434 11.377a1.5 1.5 0 0 0 0 2.122l10.1 10.1a1.5 1.5 0 0 0 2.121 0l10.1-10.1a1.5 1.5 0 0 0 0-2.122L12.654 1.278a1.5 1.5 0 0 0-2.121 0zM12 4.106l8.979 8.979L12 22.064l-8.979-8.979L12 4.106zM15.353 11a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z"/></svg>
+          <input type="text" id="sidebar-library-filter" class="library-search-input" placeholder="Search in Your Library" autocomplete="off" aria-label="Search in Your Library">
+        </div>
+
         <div class="library-meta-toolbar">
           <span class="library-count-pill" id="library-count-pill">0 songs</span>
           <div class="library-action-buttons">
-            <button class="library-pill-action-btn" id="btn-library-play-all" title="Play All Library Songs" disabled>
+            <button type="button" class="library-pill-action-btn" id="btn-sidebar-local-files" title="Import local audio files (.mp3, .wav, .m4a, .ogg, .flac)">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+              <span>Local</span>
+            </button>
+            <button type="button" class="library-pill-action-btn" id="btn-library-play-all" title="Play All Library Songs" disabled>
               <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
               <span>Play All</span>
             </button>
-            <button class="library-pill-action-btn danger" id="btn-library-clear-all" title="Clear Library" style="display:none;">Clear</button>
+            <button type="button" class="library-pill-action-btn danger" id="btn-library-clear-all" title="Clear Library" style="display:none;">Clear</button>
           </div>
         </div>
+
+        <!-- Pinned Liked Songs Card (Spotify Signature) -->
+        <button type="button" class="sidebar-pinned-liked" id="btn-sidebar-liked-songs" aria-label="Open Liked Songs">
+          <span class="sidebar-liked-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+          </span>
+          <span class="sidebar-liked-meta">
+            <span class="sidebar-liked-title">Liked Songs</span>
+            <span class="sidebar-liked-sub" id="sidebar-liked-subtitle">Playlist &middot; 0 songs</span>
+          </span>
+        </button>
 
         <!-- Scrollable list of saved library songs -->
         <div class="sidebar-library-scroll" id="sidebar-library-scroll">
@@ -144,15 +176,15 @@
             <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 12h-2v-2h2v2zm0-4h-2V6h2v4z"/></svg>
             <span class="btn-text-full">Feedback</span>
           </button>
-          <button class="feedback-trigger-btn header-tool-btn" id="btn-header-security-dashboard" title="View Multi-Core Cluster &amp; Security Architecture" style="display:none !important;">
+          <button type="button" class="feedback-trigger-btn header-tool-btn" id="btn-header-security-dashboard" title="View Multi-Core Cluster &amp; Security Architecture" style="display:none !important;">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg>
-            <span class="btn-text-full">🛡️ Cluster &amp; Security</span>
+            <span class="btn-text-full">Cluster &amp; Security</span>
             <span class="btn-text-short">Security</span>
           </button>
-          <button class="chat-import-trigger-btn header-tool-btn" id="btn-header-open-chat" title="Chat Box: Import & Save Songs to Library">
+          <button type="button" class="chat-import-trigger-btn header-tool-btn" id="btn-header-open-chat" title="Chat Box: Import & Save Songs to Library">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H6l-2 2V4h16v12z"/></svg>
-            <span class="btn-text-full">💬 Chat Importer</span>
-            <span class="btn-text-short">Chat</span>
+            <span class="btn-text-full">Chat Importer</span>
+            <span class="btn-text-short">Import</span>
           </button>
           <div class="dev-badge-header" style="display:inline-flex; align-items:center; gap:6px; background:rgba(29,185,84,0.15); border:1px solid rgba(29,185,84,0.4); border-radius:9999px; padding:5px 12px; font-size:0.75rem; font-weight:700; color:#1ed760; letter-spacing:0.02em;">
             ⚡ Developed by Ben 10
@@ -161,6 +193,12 @@
             <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:currentColor;"></span>
             <span class="btn-text-full">Live Music Engine</span>
             <span class="btn-text-short">Live</span>
+          </button>
+
+          <button type="button" class="whats-new-trigger-btn header-tool-btn" id="btn-header-whats-new" title="What's New — Latest Drops" aria-label="What's New">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 22c1.1 0 2-.9 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>
+            <span class="whats-new-dot" id="whats-new-badge-dot"></span>
+            <span class="btn-text-full">What's New</span>
           </button>
 
           <!-- AUTH CONTROLS -->
@@ -187,6 +225,10 @@
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg>
                   <span>Sync Cloud Library</span>
                 </button>
+                <button class="user-dropdown-item" id="btn-user-shortcuts">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></svg>
+                  <span>Keyboard Shortcuts (?)</span>
+                </button>
                 <button class="user-dropdown-item danger" id="btn-user-logout">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z"/></svg>
                   <span>Log Out</span>
@@ -200,14 +242,14 @@
 
       <!-- CATEGORY FILTER CHIPS -->
       <nav class="filter-chips-bar" id="filter-chips-bar" aria-label="Search Categories">
-        <button class="filter-chip active" data-category="all">All</button>
-        <button class="filter-chip" data-category="youtube">▶️ YouTube Music</button>
-        <button class="filter-chip" data-category="hindi">🇮🇳 Hindi Hits</button>
-        <button class="filter-chip" data-category="tracks">Songs</button>
-        <button class="filter-chip" data-category="artists">Artists</button>
-        <button class="filter-chip" data-category="albums">Albums</button>
-        <button class="filter-chip" data-category="playlists">Playlists</button>
-        <button class="filter-chip" data-category="podcasts">Podcasts & Shows</button>
+        <button type="button" class="filter-chip active" data-category="all">All</button>
+        <button type="button" class="filter-chip" data-category="youtube">YouTube Music</button>
+        <button type="button" class="filter-chip" data-category="hindi">Hindi Hits</button>
+        <button type="button" class="filter-chip" data-category="tracks">Songs</button>
+        <button type="button" class="filter-chip" data-category="artists">Artists</button>
+        <button type="button" class="filter-chip" data-category="albums">Albums</button>
+        <button type="button" class="filter-chip" data-category="playlists">Playlists</button>
+        <button type="button" class="filter-chip" data-category="podcasts">Podcasts &amp; Shows</button>
       </nav>
 
       <!-- SCROLLABLE VIEWPORT -->
@@ -215,6 +257,39 @@
 
         <!-- VIEW 1: BROWSE ALL / EMPTY SEARCH STATE -->
         <section id="view-browse-all">
+
+          <!-- Spotify Dynamic Greeting & Quick Access Grid -->
+          <div class="home-hero-section" id="home-greeting-section">
+            <div class="home-greeting-row">
+              <h1 class="home-greeting-heading" id="home-greeting-text">Good evening</h1>
+              <div class="home-quick-filter-pills" role="tablist" aria-label="Home feed filter">
+                <button type="button" class="home-pill active" data-home-pill="all">All</button>
+                <button type="button" class="home-pill" data-home-pill="music">Music</button>
+                <button type="button" class="home-pill" data-home-pill="playlists">Playlists</button>
+              </div>
+            </div>
+            <div class="home-quick-grid" id="home-quick-grid">
+              <!-- Dynamically populated with Liked Songs + top playlists & recent tracks -->
+            </div>
+          </div>
+
+          <!-- Made For You Section (Discover Weekly, Release Radar, Daily Mixes) -->
+          <div class="shelf-section" id="home-made-for-you-section" style="margin-top: 20px; margin-bottom: 28px;">
+            <div class="section-heading-row">
+              <h2 class="section-heading">Made For You</h2>
+              <span class="section-see-all-link" id="btn-refresh-made-for-you" style="cursor:pointer;">Refresh mixes</span>
+            </div>
+            <div class="shelf-cards-grid" id="home-made-for-you-grid"></div>
+          </div>
+
+          <!-- Recently Played Shelf -->
+          <div class="shelf-section" id="home-recently-played-section" style="margin-top: 16px; margin-bottom: 28px;">
+            <div class="section-heading-row">
+              <h2 class="section-heading">Recently played</h2>
+              <span class="section-see-all-link" id="btn-open-history-queue" style="cursor:pointer;">History</span>
+            </div>
+            <div class="shelf-cards-grid" id="home-recently-played-grid"></div>
+          </div>
           
           <!-- Recent Searches Shelf -->
           <div class="recent-searches-section" id="recent-searches-container" style="display:none;">
@@ -412,30 +487,39 @@
 
       <!-- Player Right: Tools & Volume -->
       <div class="player-right-tools">
-        <button class="player-ctrl-btn" id="btn-playback-speed" title="Playback Speed (0.75x - 2.0x)" style="font-size:0.75rem; font-weight:700; color:var(--spotify-green); border:1px solid rgba(29,185,84,0.4); border-radius:12px; padding:2px 8px; margin-right:4px;">1.0x</button>
-        <button class="player-ctrl-btn" id="btn-toggle-pip" title="Toggle Mini Video Player">
+        <button type="button" class="player-ctrl-btn speed-pill-btn" id="btn-playback-speed" title="Playback Speed (0.5x - 2.0x)">1.0x</button>
+        <button type="button" class="player-ctrl-btn" id="btn-toggle-npv" title="Now Playing View (N)" aria-label="Toggle Now Playing View">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zm-8-2h2V7h-2v10zm4-4h2V7h-2v6zM7 14h2V7H7v7z"/></svg>
+        </button>
+        <button type="button" class="player-ctrl-btn" id="btn-toggle-pip" title="Toggle Mini Video Player" aria-label="Toggle Mini Video Player">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M19 7h-8v6h8V7zm2-4H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16.01H3V4.99h18v14.02z"/></svg>
         </button>
-        <button class="player-ctrl-btn" id="btn-toggle-lyrics" title="Lyrics (L)" aria-label="Toggle Lyrics">
+        <button type="button" class="player-ctrl-btn" id="btn-popout-miniplayer" title="Pop-out Miniplayer (Document PiP)" aria-label="Pop-out Miniplayer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
+        </button>
+        <button type="button" class="player-ctrl-btn" id="btn-toggle-lyrics" title="Lyrics (L)" aria-label="Toggle Lyrics">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c1.1 0 2 .9 2 2v6c0 1.1-.9 2-2 2s-2-.9-2-2V4c0-1.1.9-2 2-2zm4.3 6c0 2.37-1.93 4.3-4.3 4.3S7.7 10.37 7.7 8H6c0 3.03 2.25 5.54 5.17 5.92V17h-2.17v2h6v-2h-2.17v-3.08c2.92-.38 5.17-2.89 5.17-5.92h-1.7z"/></svg>
         </button>
-        <button class="player-ctrl-btn" id="btn-toggle-eq" title="Equalizer &amp; Crossfade" aria-label="Equalizer">
+        <button type="button" class="player-ctrl-btn" id="btn-toggle-eq" title="Equalizer &amp; Crossfade" aria-label="Equalizer">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z"/></svg>
         </button>
-        <button class="player-ctrl-btn" id="btn-toggle-sleep-timer" title="Sleep Timer" aria-label="Sleep Timer">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M12.3 2a10 10 0 0 0-1.9 19.8 10 10 0 0 0 11.6-11.6A10 10 0 0 0 12.3 2z"/></svg>
+        <button type="button" class="player-ctrl-btn" id="btn-toggle-sleep-timer" title="Sleep Timer" aria-label="Sleep Timer">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z"/></svg>
         </button>
-        <button class="player-ctrl-btn" id="btn-toggle-queue" title="Up Next / Play Queue (Q)">
+        <button type="button" class="player-ctrl-btn" id="btn-toggle-queue" title="Up Next / Play Queue (Q)" aria-label="Toggle Play Queue">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>
         </button>
-        <button class="player-ctrl-btn" id="btn-toggle-fullscreen" title="Full Screen (F)" aria-label="Toggle Full Screen">
+        <button type="button" class="player-ctrl-btn" id="btn-toggle-devices" title="Connect to a device (D)" aria-label="Connect to a device">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M17 2H7c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 18H7V4h10v16zm-5-2c1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3 1.34 3 3 3zm0-4.5c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5-1.5-.67-1.5-1.5.67-1.5 1.5-1.5zM12 8c.83 0 1.5-.67 1.5-1.5S12.83 5 12 5s-1.5.67-1.5 1.5S11.17 8 12 8z"/></svg>
+        </button>
+        <button type="button" class="player-ctrl-btn" id="btn-toggle-fullscreen" title="Now Playing Full Screen (F)" aria-label="Toggle Full Screen Now Playing">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
         </button>
-        <button class="player-ctrl-btn" id="btn-mute" aria-label="Mute/Unmute (M)">
+        <button type="button" class="player-ctrl-btn" id="btn-mute" aria-label="Mute/Unmute (M)" title="Mute/Unmute (M)">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
         </button>
         <div class="volume-bar-wrapper">
-          <div class="custom-range-bar" id="volume-bar" role="slider" aria-label="Volume">
+          <div class="custom-range-bar" id="volume-bar" role="slider" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="80">
             <div class="custom-range-fill" id="volume-fill" style="width: 80%;"></div>
             <div class="custom-range-handle" id="volume-handle" style="left: 80%;"></div>
           </div>
@@ -467,25 +551,234 @@
     <!-- SIDEBAR BACKDROP FOR MOBILE -->
     <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
 
+    <!-- RIGHT SIDEBAR: SPOTIFY DESKTOP "NOW PLAYING VIEW" PANEL -->
+    <aside class="npv-panel" id="npv-panel" aria-label="Now Playing View">
+      <div class="npv-header">
+        <span class="npv-context-label" id="npv-context-label">Now Playing</span>
+        <button type="button" class="evidence-close-btn" id="btn-close-npv" aria-label="Close Now Playing View">&times;</button>
+      </div>
+      <div class="npv-scroll">
+        <div class="npv-artwork-card">
+          <img id="npv-artwork" class="npv-artwork-img" src="https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=400&auto=format&fit=crop&q=80" alt="Now Playing Artwork">
+        </div>
+        <div class="npv-track-meta">
+          <div class="npv-track-text">
+            <div class="npv-track-title" id="npv-track-title">Blinding Lights</div>
+            <button type="button" class="npv-track-artist clickable-artist-link" id="npv-track-artist">The Weeknd</button>
+          </div>
+          <div class="npv-track-actions">
+            <button type="button" class="npv-icon-btn" id="btn-npv-like" aria-label="Save to Liked Songs" title="Save to Liked Songs">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+            </button>
+            <button type="button" class="npv-icon-btn" id="btn-npv-more" aria-label="More options" title="More options">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Lyrics Preview Card -->
+        <div class="npv-card npv-lyrics-card" id="npv-lyrics-card">
+          <div class="npv-card-header">
+            <span>Lyrics</span>
+            <button type="button" class="npv-pill-btn" id="btn-npv-open-lyrics">Show lyrics</button>
+          </div>
+          <p class="npv-lyrics-preview" id="npv-lyrics-preview">Tap "Show lyrics" for real-time synchronized karaoke lyrics.</p>
+        </div>
+
+        <!-- About the Artist Card -->
+        <div class="npv-card npv-artist-card" id="npv-artist-card" role="button" tabindex="0">
+          <div class="npv-artist-banner">
+            <img id="npv-artist-img" src="https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=400&auto=format&fit=crop&q=80" alt="Artist Banner">
+            <div class="npv-artist-banner-shade"></div>
+            <span class="npv-artist-banner-label">About the artist</span>
+          </div>
+          <div class="npv-artist-body">
+            <div class="npv-artist-name-row">
+              <span class="npv-artist-name" id="npv-artist-name">The Weeknd</span>
+              <span class="npv-verified-chip" title="Verified Artist">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="#3d91f4"><path d="M12 2l2.4 2.1 3.2-.3.9 3.1 2.9 1.4-1.1 3 1.1 3-2.9 1.4-.9 3.1-3.2-.3L12 22l-2.4-2.1-3.2.3-.9-3.1-2.9-1.4 1.1-3-1.1-3 2.9-1.4.9-3.1 3.2.3L12 2zm-1.1 13.6l5.3-5.3-1.4-1.4-3.9 3.9-1.8-1.8-1.4 1.4 3.2 3.2z"/></svg>
+              </span>
+            </div>
+            <div class="npv-artist-meta" id="npv-artist-meta">Click to view full discography &amp; top songs</div>
+          </div>
+        </div>
+
+        <!-- Next in Queue Preview Card -->
+        <div class="npv-card npv-next-card">
+          <div class="npv-card-header">
+            <span>Next in queue</span>
+            <button type="button" class="npv-link-btn" id="btn-npv-open-queue">Open queue</button>
+          </div>
+          <div class="npv-next-row" id="npv-next-row" role="button" tabindex="0">
+            <img id="npv-next-thumb" src="https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=120&auto=format&fit=crop&q=80" alt="Next Track">
+            <div class="npv-next-text">
+              <div class="npv-next-title" id="npv-next-title">Starboy</div>
+              <div class="npv-next-artist" id="npv-next-artist">The Weeknd ft. Daft Punk</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
     <!-- UP NEXT / PLAY QUEUE DRAWER -->
-    <div class="queue-flyout-drawer" id="queue-drawer">
+    <div class="queue-flyout-drawer" id="queue-drawer" role="dialog" aria-label="Play Queue">
       <div class="queue-header">
-        <span class="queue-title">Up Next &middot; Queue</span>
-        <button class="evidence-close-btn" id="btn-close-queue">&times;</button>
+        <div class="queue-tabs" role="tablist" aria-label="Queue views">
+          <button type="button" class="queue-tab-btn active" id="tab-queue-upnext" data-queue-tab="queue" role="tab" aria-selected="true">Queue</button>
+          <button type="button" class="queue-tab-btn" id="tab-queue-history" data-queue-tab="history" role="tab" aria-selected="false">Recently played</button>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button type="button" class="queue-clear-btn" id="btn-clear-queue" title="Clear upcoming queue">Clear</button>
+          <button type="button" class="evidence-close-btn" id="btn-close-queue" aria-label="Close queue">&times;</button>
+        </div>
       </div>
       <div class="queue-list" id="queue-list"></div>
+    </div>
+
+    <!-- CONNECT / AUDIO DEVICES POPOVER (Spotify Connect style) -->
+    <div id="devices-popover" class="devices-popover" style="display:none; position:fixed; z-index:99999;" role="dialog" aria-label="Connect to a device">
+      <div class="devices-popover-header">
+        <div class="devices-active-ring">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="#1ed760"><path d="M17 2H7c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 18H7V4h10v16zm-5-2c1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3 1.34 3 3 3z"/></svg>
+        </div>
+        <div>
+          <div class="devices-current-label">Current device</div>
+          <div class="devices-current-name" id="devices-current-name">This Web Browser</div>
+        </div>
+      </div>
+      <div class="devices-meta-list">
+        <div class="devices-meta-row">
+          <span>Audio engine</span>
+          <strong id="devices-engine-status">Standby</strong>
+        </div>
+        <div class="devices-meta-row">
+          <span>Stream lease</span>
+          <strong id="devices-lease-status">Local Guest</strong>
+        </div>
+        <div class="devices-meta-row">
+          <span>Audio quality</span>
+          <strong>Full Song / 256kbps AAC</strong>
+        </div>
+      </div>
+      <div class="devices-actions">
+        <button type="button" class="devices-action-btn" id="btn-devices-toggle-video">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M19 7h-8v6h8V7zm2-4H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16.01H3V4.99h18v14.02z"/></svg>
+          <span>Toggle Video Dock</span>
+        </button>
+        <button type="button" class="devices-action-btn" id="btn-devices-open-eq">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z"/></svg>
+          <span>Equalizer &amp; Crossfade</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- IMMERSIVE FULLSCREEN / MOBILE NOW PLAYING OVERLAY -->
+    <div id="now-playing-fs-overlay" class="np-fs-overlay" style="display:none;" role="dialog" aria-modal="true" aria-label="Full Screen Now Playing">
+      <div class="np-fs-backdrop" id="np-fs-backdrop"></div>
+      <div class="np-fs-content">
+        <div class="np-fs-topbar">
+          <button type="button" class="np-fs-icon-btn" id="btn-close-np-fs" aria-label="Close Now Playing">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
+          </button>
+          <div class="np-fs-context">
+            <span class="np-fs-context-kicker">PLAYING FROM</span>
+            <span class="np-fs-context-name" id="np-fs-context-name">PMusic Library</span>
+          </div>
+          <button type="button" class="np-fs-icon-btn" id="btn-np-fs-native-fs" aria-label="Toggle Browser Fullscreen" title="Toggle Browser Fullscreen">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+          </button>
+        </div>
+
+        <div class="np-fs-body">
+          <div class="np-fs-art-wrap">
+            <img id="np-fs-art" class="np-fs-art" src="https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=400&auto=format&fit=crop&q=80" alt="Album Artwork">
+          </div>
+
+          <div class="np-fs-info-row">
+            <div class="np-fs-title-wrap">
+              <h2 class="np-fs-title" id="np-fs-title">Blinding Lights</h2>
+              <p class="np-fs-artist" id="np-fs-artist">The Weeknd</p>
+            </div>
+            <button type="button" class="np-fs-icon-btn np-fs-like" id="btn-np-fs-like" aria-label="Save to Liked Songs">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+            </button>
+          </div>
+
+          <div class="np-fs-progress-wrap">
+            <div class="custom-range-bar np-fs-seekbar" id="np-fs-timeline-bar" role="slider" aria-label="Seek timeline">
+              <div class="custom-range-fill" id="np-fs-timeline-fill"></div>
+              <div class="custom-range-handle" id="np-fs-timeline-handle"></div>
+            </div>
+            <div class="np-fs-times">
+              <span id="np-fs-time-curr">0:00</span>
+              <span id="np-fs-time-total">3:20</span>
+            </div>
+          </div>
+
+          <div class="np-fs-controls">
+            <button type="button" class="np-fs-icon-btn" id="btn-np-fs-shuffle" aria-label="Shuffle">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
+            </button>
+            <button type="button" class="np-fs-icon-btn np-fs-skip-15-btn" id="btn-np-fs-rew15" aria-label="Back 15 seconds" title="Back 15 seconds">-15s</button>
+            <button type="button" class="np-fs-icon-btn" id="btn-np-fs-prev" aria-label="Previous Track">
+              <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+            </button>
+            <button type="button" class="np-fs-play-btn" id="btn-np-fs-play" aria-label="Play/Pause">
+              <svg id="np-fs-play-icon" width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+            </button>
+            <button type="button" class="np-fs-icon-btn" id="btn-np-fs-next" aria-label="Next Track">
+              <svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+            </button>
+            <button type="button" class="np-fs-icon-btn np-fs-skip-15-btn" id="btn-np-fs-fwd15" aria-label="Forward 15 seconds" title="Forward 15 seconds">+15s</button>
+            <button type="button" class="np-fs-icon-btn" id="btn-np-fs-repeat" aria-label="Repeat">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
+            </button>
+          </div>
+
+          <div class="np-fs-bottom-actions">
+            <button type="button" class="np-fs-action-chip" id="btn-np-fs-lyrics">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c1.1 0 2 .9 2 2v6c0 1.1-.9 2-2 2s-2-.9-2-2V4c0-1.1.9-2 2-2zm4.3 6c0 2.37-1.93 4.3-4.3 4.3S7.7 10.37 7.7 8H6c0 3.03 2.25 5.54 5.17 5.92V17h-2.17v2h6v-2h-2.17v-3.08c2.92-.38 5.17-2.89 5.17-5.92h-1.7z"/></svg>
+              <span>Lyrics</span>
+            </button>
+            <button type="button" class="np-fs-action-chip" id="btn-np-fs-radio" title="Start Song Radio">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M3.24 6.15C2.51 6.43 2 7.17 2 8v12a2 2 0 0 0 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2H8.3l8.26-3.34L15.88 1 3.24 6.15zM7 20c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-8h-2v-2h-2v2H4V8h16v4z"/></svg>
+              <span>Radio</span>
+            </button>
+            <button type="button" class="np-fs-action-chip" id="btn-np-fs-eq">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z"/></svg>
+              <span>EQ</span>
+            </button>
+            <button type="button" class="np-fs-action-chip" id="btn-np-fs-queue">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>
+              <span>Queue</span>
+            </button>
+            <button type="button" class="np-fs-action-chip" id="btn-np-fs-credits">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>
+              <span>Credits</span>
+            </button>
+            <button type="button" class="np-fs-action-chip" id="btn-np-fs-share">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg>
+              <span>Share</span>
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- DOCKED / FLOATING MINI YOUTUBE PLAYER -->
     <div class="yt-player-dock" id="yt-player-dock">
       <div class="yt-dock-header">
         <span class="yt-dock-title">
-          <span style="color:var(--spotify-green);">●</span> Music Video & Full Audio
+          <span style="color:var(--spotify-green);">●</span> Music Video &amp; Full Audio
         </span>
-        <button class="yt-dock-close-btn" id="btn-close-yt-dock">&times;</button>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <button type="button" class="yt-dock-close-btn" id="btn-yt-dock-popout" title="Pop-out Miniplayer" aria-label="Pop-out Miniplayer" style="font-size:0.85rem;">↗</button>
+          <button class="yt-dock-close-btn" id="btn-close-yt-dock">&times;</button>
+        </div>
       </div>
       <div class="yt-frame-container">
         <div id="youtube-player"></div>
+        <div id="youtube-player-warm" style="position:absolute; inset:0; opacity:0; pointer-events:none;"></div>
       </div>
     </div>
 
@@ -720,7 +1013,9 @@ Or write: 'Hey add Shape of You, Perfect, and Faded to my library'"></textarea>
               <label for="auth-password-input" class="auth-label">Password</label>
               <div class="auth-password-wrapper">
                 <input type="password" id="auth-password-input" class="auth-input" placeholder="Your password" required autocomplete="current-password">
-                <button type="button" class="auth-toggle-pwd-btn" id="btn-toggle-pwd" title="Show/Hide Password">👁</button>
+                <button type="button" class="auth-toggle-pwd-btn" id="btn-toggle-pwd" title="Show/Hide Password" aria-label="Show or hide password">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>
+                </button>
               </div>
             </div>
 
@@ -740,8 +1035,9 @@ Or write: 'Hey add Shape of You, Perfect, and Faded to my library'"></textarea>
               <div style="flex:1; height:1px; background:#282828;"></div>
             </div>
 
-            <button type="button" class="auth-demo-btn" id="btn-auth-demo" style="width:100%; height:44px; background:#242424; color:#fff; border:1px solid #3e3e3e; border-radius:24px; font-weight:700; font-size:13px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px; transition:all 0.2s;" onmouseover="this.style.background='#333'; this.style.borderColor='#1db954';" onmouseout="this.style.background='#242424'; this.style.borderColor='#3e3e3e';">
-              <span style="color:#1db954;">⚡</span> Log In with Demo User (1-Click Test)
+            <button type="button" class="auth-demo-btn" id="btn-auth-demo">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="#1ed760" aria-hidden="true"><path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/></svg>
+              <span>Log In with Demo User (1-Click Test)</span>
             </button>
           </form>
 
@@ -827,6 +1123,15 @@ Or write: 'Hey add Shape of You, Perfect, and Faded to my library'"></textarea>
             <span class="lyrics-badge" id="lyrics-type-badge">SYNCED</span>
           </div>
           <div class="lyrics-header-actions">
+            <div class="lyrics-offset-group" role="group" aria-label="Lyrics sync offset">
+              <button type="button" class="lyrics-action-btn compact" id="btn-lyrics-offset-minus" title="Shift lyrics earlier (-0.5s)">-0.5s</button>
+              <span class="lyrics-offset-val" id="lyrics-offset-value">0.0s</span>
+              <button type="button" class="lyrics-action-btn compact" id="btn-lyrics-offset-plus" title="Shift lyrics later (+0.5s)">+0.5s</button>
+            </div>
+            <button type="button" class="lyrics-action-btn" id="btn-lyrics-cinema" title="Toggle Cinema Mode">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+              <span>Cinema</span>
+            </button>
             <button class="lyrics-action-btn" id="btn-copy-lyrics" title="Copy Lyrics to Clipboard">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
               <span>Copy</span>
@@ -1020,18 +1325,23 @@ Or write: 'Hey add Shape of You, Perfect, and Faded to my library'"></textarea>
           <button type="button" class="chat-modal-close-btn" id="btn-close-eq-modal" aria-label="Close modal" onclick="var m=document.getElementById('equalizer-modal-overlay'); if(m){m.style.setProperty('display','none','important'); m.classList.remove('active');} if(typeof closeEqualizerModal==='function')closeEqualizerModal();" style="position:relative; z-index:100001; cursor:pointer; pointer-events:auto;">&times;</button>
         </div>
         <div style="padding:20px;">
-          <!-- Preset selector -->
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px;">
+          <!-- Preset selector + Custom Presets -->
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:14px; flex-wrap:wrap;">
             <label style="font-size:0.82rem; font-weight:700; color:#fff;">EQ Preset</label>
-            <select id="eq-preset-select" style="background:#282828; color:#1ed760; border:1px solid rgba(255,255,255,0.15); border-radius:500px; padding:6px 14px; font-weight:700; font-size:0.8rem; outline:none; cursor:pointer;">
-              <option value="flat">Flat</option>
-              <option value="bass_boost">Bass Boost</option>
-              <option value="electronic">Electronic</option>
-              <option value="rock">Rock</option>
-              <option value="acoustic">Acoustic</option>
-              <option value="vocal">Vocal Boost</option>
-            </select>
+            <div class="eq-preset-actions">
+              <select id="eq-preset-select" style="background:#282828; color:#1ed760; border:1px solid rgba(255,255,255,0.15); border-radius:500px; padding:6px 14px; font-weight:700; font-size:0.8rem; outline:none; cursor:pointer;">
+                <option value="flat">Flat</option>
+                <option value="bass_boost">Bass Boost</option>
+                <option value="electronic">Electronic</option>
+                <option value="rock">Rock</option>
+                <option value="acoustic">Acoustic</option>
+                <option value="vocal">Vocal Boost</option>
+              </select>
+              <button type="button" class="eq-mini-btn" id="btn-eq-save-preset" title="Save custom EQ preset">Save</button>
+              <button type="button" class="eq-mini-btn" id="btn-eq-reset" title="Reset equalizer to Flat">Reset</button>
+            </div>
           </div>
+          <div class="eq-status-banner" id="eq-status-banner">5-band filter applies live to direct audio streams; crossfade &amp; listening preferences save automatically.</div>
           <!-- 5-Band Sliders -->
           <div style="display:flex; justify-content:space-between; align-items:flex-end; height:150px; padding:10px 10px 0 10px; background:rgba(0,0,0,0.3); border-radius:8px; margin-bottom:18px;">
             <div class="eq-slider-col">
@@ -1071,6 +1381,55 @@ Or write: 'Hey add Shape of You, Perfect, and Faded to my library'"></textarea>
               <input type="range" id="crossfade-slider" min="0" max="12" step="1" value="0" style="width:110px; accent-color:#1ed760; cursor:pointer;">
             </div>
           </div>
+          <!-- Autoplay Similar Content Toggle -->
+          <div class="autoplay-switch-row">
+            <div>
+              <div style="font-size:0.85rem; font-weight:700; color:#fff;">Autoplay similar content</div>
+              <div style="font-size:0.75rem; color:var(--spotify-subdued);">Keep playing similar songs when your queue ends</div>
+            </div>
+            <label class="spotify-switch" aria-label="Toggle Autoplay similar content">
+              <input type="checkbox" id="autoplay-toggle" checked>
+              <span class="spotify-switch-slider"></span>
+            </label>
+          </div>
+          <!-- Fast-Start Instant Pre-Resolve Toggle -->
+          <div class="autoplay-switch-row">
+            <div>
+              <div style="font-size:0.85rem; font-weight:700; color:#fff;">Instant Play Pre-Resolve</div>
+              <div style="font-size:0.75rem; color:var(--spotify-subdued);">Pre-buffer queue &amp; hovered tracks to reduce start delay</div>
+            </div>
+            <label class="spotify-switch" aria-label="Toggle Instant Play Pre-Resolve">
+              <input type="checkbox" id="fast-start-toggle" checked>
+              <span class="spotify-switch-slider"></span>
+            </label>
+          </div>
+          <!-- Normalize Volume Gain Stage Toggle -->
+          <div class="autoplay-switch-row">
+            <div>
+              <div style="font-size:0.85rem; font-weight:700; color:#fff;">Normalize Volume</div>
+              <div style="font-size:0.75rem; color:var(--spotify-subdued);">Apply consistent loudness compression &amp; gain stage</div>
+            </div>
+            <label class="spotify-switch" aria-label="Toggle Normalize Volume">
+              <input type="checkbox" id="normalize-volume-toggle">
+              <span class="spotify-switch-slider"></span>
+            </label>
+          </div>
+          <!-- Mono Audio Toggle -->
+          <div class="autoplay-switch-row">
+            <div>
+              <div style="font-size:0.85rem; font-weight:700; color:#fff;">Mono Audio</div>
+              <div style="font-size:0.75rem; color:var(--spotify-subdued);">Combine left and right audio channels into one mono mix</div>
+            </div>
+            <label class="spotify-switch" aria-label="Toggle Mono Audio">
+              <input type="checkbox" id="mono-audio-toggle">
+              <span class="spotify-switch-slider"></span>
+            </label>
+          </div>
+          <!-- Storage & Miniplayer Utilities -->
+          <div class="autoplay-switch-row eq-storage-actions">
+            <button type="button" class="eq-mini-btn" id="btn-eq-popout-miniplayer" title="Pop-out Floating Miniplayer">Pop-out Miniplayer</button>
+            <button type="button" class="eq-mini-btn danger" id="btn-clear-cache" title="Clear cached YouTube IDs and search cache">Clear Cache</button>
+          </div>
         </div>
       </div>
     </div>
@@ -1078,7 +1437,7 @@ Or write: 'Hey add Shape of You, Perfect, and Faded to my library'"></textarea>
     <!-- SLEEP TIMER POPOVER -->
     <div id="sleep-timer-popover" class="sleep-timer-popover" style="display:none; position:fixed; z-index:99999;" role="dialog" aria-label="Sleep timer">
       <div class="sleep-timer-header">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="#1ed760"><path d="M12.3 2a10 10 0 0 0-1.9 19.8 10 10 0 0 0 11.6-11.6A10 10 0 0 0 12.3 2z"/></svg>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="#1ed760"><path d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 0 1-4.4 2.26 5.403 5.403 0 0 1-3.14-9.8c-.44-.06-.9-.1-1.36-.1z"/></svg>
         <span>Set Sleep Timer</span>
       </div>
       <button class="sleep-timer-opt active" data-mins="0">Off</button>
@@ -1098,15 +1457,27 @@ Or write: 'Hey add Shape of You, Perfect, and Faded to my library'"></textarea>
         <svg class="chevron-right" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6-1.41-1.41z"/></svg>
         <div id="ctx-playlists-submenu" class="context-submenu" style="display:none;"></div>
       </div>
+      <div class="context-menu-item" id="ctx-play-next">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+        <span>Play next</span>
+      </div>
       <div class="context-menu-item" id="ctx-add-to-queue">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>
         <span>Add to queue</span>
+      </div>
+      <div class="context-menu-item" id="ctx-remove-from-playlist" style="display:none; color:#ff8a8a;">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        <span>Remove from this playlist</span>
       </div>
       <div class="context-menu-item" id="ctx-toggle-like">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
         <span id="ctx-like-label">Save to your Liked Songs</span>
       </div>
       <div class="context-menu-divider"></div>
+      <div class="context-menu-item" id="ctx-start-radio">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M3.24 6.15C2.51 6.43 2 7.17 2 8v12a2 2 0 0 0 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2H8.3l8.26-3.34L15.88 1 3.24 6.15zM7 20c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm13-8h-2v-2h-2v2H4V8h16v4z"/></svg>
+        <span>Go to song radio</span>
+      </div>
       <div class="context-menu-item" id="ctx-go-artist">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
         <span>Go to artist</span>
@@ -1115,6 +1486,10 @@ Or write: 'Hey add Shape of You, Perfect, and Faded to my library'"></textarea>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 14.5c-2.49 0-4.5-2.01-4.5-4.5S9.51 7.5 12 7.5s4.5 2.01 4.5 4.5-2.01 4.5-4.5 4.5zm0-5.5c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1z"/></svg>
         <span>Go to album</span>
       </div>
+      <div class="context-menu-item" id="ctx-show-credits">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>
+        <span>Show credits</span>
+      </div>
       <div class="context-menu-divider"></div>
       <div class="context-menu-item" id="ctx-copy-link">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg>
@@ -1122,10 +1497,140 @@ Or write: 'Hey add Shape of You, Perfect, and Faded to my library'"></textarea>
       </div>
     </div>
 
+    <!-- SONG CREDITS MODAL (Reverse-Engineered Spotify track-credits) -->
+    <div class="chat-modal-overlay" id="credits-modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="credits-modal-title">
+      <div class="chat-modal-card" style="max-width:440px;">
+        <div class="chat-modal-header">
+          <div class="chat-modal-header-left">
+            <div class="chat-modal-avatar" style="background:linear-gradient(135deg, #1ed760, #169c46); color:#000; font-weight:800;">i</div>
+            <div>
+              <h2 class="chat-modal-title" id="credits-modal-title">Credits</h2>
+              <p class="chat-modal-subtitle" id="credits-song-subtitle">Track details &amp; audio resolution</p>
+            </div>
+          </div>
+          <button type="button" class="chat-modal-close-btn" id="btn-close-credits-modal" aria-label="Close credits modal" onclick="var m=document.getElementById('credits-modal-overlay'); if(m){m.style.setProperty('display','none','important'); m.classList.remove('active');} if(typeof closeCreditsModal==='function')closeCreditsModal();" style="position:relative; z-index:100001; cursor:pointer; pointer-events:auto;">&times;</button>
+        </div>
+        <div class="credits-modal-body" id="credits-modal-body"></div>
+      </div>
+    </div>
+
+    <!-- KEYBOARD SHORTCUTS MODAL (Reverse-Engineered Spotify shortcuts dialog) -->
+    <div class="chat-modal-overlay" id="shortcuts-modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="shortcuts-modal-title">
+      <div class="chat-modal-card" style="max-width:540px;">
+        <div class="chat-modal-header">
+          <div class="chat-modal-header-left">
+            <div class="chat-modal-avatar" style="background:linear-gradient(135deg, #2b244d, #1ed760); font-weight:800;">?</div>
+            <div>
+              <h2 class="chat-modal-title" id="shortcuts-modal-title">Keyboard Shortcuts</h2>
+              <p class="chat-modal-subtitle">Press <kbd class="kbd-key">?</kbd> anytime to toggle this panel</p>
+            </div>
+          </div>
+          <button type="button" class="chat-modal-close-btn" id="btn-close-shortcuts-modal" aria-label="Close shortcuts modal" onclick="var m=document.getElementById('shortcuts-modal-overlay'); if(m){m.style.setProperty('display','none','important'); m.classList.remove('active');} if(typeof closeShortcutsModal==='function')closeShortcutsModal();" style="position:relative; z-index:100001; cursor:pointer; pointer-events:auto;">&times;</button>
+        </div>
+        <div class="shortcuts-modal-body">
+          <div class="shortcuts-group-title">Playback</div>
+          <div class="shortcuts-row"><span>Play / Pause</span><kbd class="kbd-key">Space</kbd></div>
+          <div class="shortcuts-row"><span>Seek backward / forward 5s</span><span><kbd class="kbd-key">&larr;</kbd> <kbd class="kbd-key">&rarr;</kbd></span></div>
+          <div class="shortcuts-row"><span>Skip back / forward 15s</span><span><kbd class="kbd-key">J</kbd> <kbd class="kbd-key">K</kbd></span></div>
+          <div class="shortcuts-row"><span>Mute / Unmute</span><kbd class="kbd-key">M</kbd></div>
+          <div class="shortcuts-group-title">Navigation &amp; Panels</div>
+          <div class="shortcuts-row"><span>Quick Search</span><span><kbd class="kbd-key">Ctrl K</kbd> / <kbd class="kbd-key">/</kbd></span></div>
+          <div class="shortcuts-row"><span>Toggle Now Playing View</span><kbd class="kbd-key">N</kbd></div>
+          <div class="shortcuts-row"><span>Toggle Queue</span><kbd class="kbd-key">Q</kbd></div>
+          <div class="shortcuts-row"><span>Toggle Lyrics</span><kbd class="kbd-key">L</kbd></div>
+          <div class="shortcuts-row"><span>Connect to a Device</span><kbd class="kbd-key">D</kbd></div>
+          <div class="shortcuts-row"><span>Fullscreen Player</span><kbd class="kbd-key">F</kbd></div>
+          <div class="shortcuts-row"><span>Close Active Modal</span><kbd class="kbd-key">Esc</kbd></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- WHAT'S NEW FEED MODAL -->
+    <div class="chat-modal-overlay" id="whats-new-modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="whats-new-modal-title">
+      <div class="chat-modal-card whats-new-card">
+        <div class="chat-modal-header">
+          <div class="chat-modal-header-left">
+            <div class="chat-modal-avatar" style="background:linear-gradient(135deg, #1ed760, #0d7a36); color:#000;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 22c1.1 0 2-.9 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>
+            </div>
+            <div>
+              <h2 class="chat-modal-title" id="whats-new-modal-title">What's New</h2>
+              <p class="chat-modal-subtitle">The latest releases from artists, playlists &amp; curated drops</p>
+            </div>
+          </div>
+          <button type="button" class="chat-modal-close-btn" id="btn-close-whats-new-modal" aria-label="Close What's New" onclick="var m=document.getElementById('whats-new-modal-overlay'); if(m){m.style.setProperty('display','none','important'); m.classList.remove('active');} if(typeof closeWhatsNewModal==='function')closeWhatsNewModal();" style="position:relative; z-index:100001; cursor:pointer; pointer-events:auto;">&times;</button>
+        </div>
+        <div class="whats-new-filters" role="tablist" aria-label="Filter releases">
+          <button type="button" class="home-pill active" data-wn-filter="all">All</button>
+          <button type="button" class="home-pill" data-wn-filter="single">Singles</button>
+          <button type="button" class="home-pill" data-wn-filter="album">Albums</button>
+        </div>
+        <div class="whats-new-list" id="whats-new-list"></div>
+      </div>
+    </div>
+
+    <!-- EDIT PLAYLIST DETAILS MODAL -->
+    <div class="chat-modal-overlay" id="edit-playlist-modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="edit-playlist-modal-title">
+      <div class="chat-modal-card" style="max-width:460px;">
+        <div class="chat-modal-header">
+          <div class="chat-modal-header-left">
+            <div class="chat-modal-avatar" style="background:linear-gradient(135deg, #282828, #1ed760);">✎</div>
+            <div>
+              <h2 class="chat-modal-title" id="edit-playlist-modal-title">Edit details</h2>
+              <p class="chat-modal-subtitle">Rename or customize your playlist metadata</p>
+            </div>
+          </div>
+          <button type="button" class="chat-modal-close-btn" id="btn-close-edit-playlist-modal" aria-label="Close edit playlist" onclick="var m=document.getElementById('edit-playlist-modal-overlay'); if(m){m.style.setProperty('display','none','important'); m.classList.remove('active');} if(typeof closeEditPlaylistModal==='function')closeEditPlaylistModal();" style="position:relative; z-index:100001; cursor:pointer; pointer-events:auto;">&times;</button>
+        </div>
+        <div style="padding:20px; display:flex; flex-direction:column; gap:14px;">
+          <div style="display:flex; gap:16px; align-items:center;">
+            <img id="edit-playlist-cover-preview" src="https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=400&auto=format&fit=crop&q=80" alt="Playlist cover preview" style="width:96px; height:96px; border-radius:8px; object-fit:cover; background:#282828; flex-shrink:0;">
+            <div style="flex:1; display:flex; flex-direction:column; gap:8px;">
+              <div>
+                <label for="input-edit-playlist-title" class="auth-label" style="display:block; margin-bottom:4px;">Name</label>
+                <input type="text" id="input-edit-playlist-title" class="auth-input" style="width:100%;" maxlength="120" placeholder="Playlist name">
+              </div>
+              <div>
+                <label for="input-edit-playlist-artwork" class="auth-label" style="display:block; margin-bottom:4px;">Cover Image URL</label>
+                <input type="url" id="input-edit-playlist-artwork" class="auth-input" style="width:100%;" placeholder="https://...">
+              </div>
+            </div>
+          </div>
+          <div>
+            <label for="textarea-edit-playlist-desc" class="auth-label" style="display:block; margin-bottom:4px;">Description</label>
+            <textarea id="textarea-edit-playlist-desc" class="auth-input" rows="3" maxlength="300" style="width:100%; resize:vertical;" placeholder="Add an optional description"></textarea>
+          </div>
+          <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:4px;">
+            <button type="button" id="btn-cancel-edit-playlist" onclick="var m=document.getElementById('edit-playlist-modal-overlay'); if(m){m.style.setProperty('display','none','important'); m.classList.remove('active');} if(typeof closeEditPlaylistModal==='function')closeEditPlaylistModal();" style="background:transparent; border:none; color:var(--spotify-subdued); font-size:0.85rem; font-weight:700; padding:8px 16px; cursor:pointer;">Cancel</button>
+            <button type="button" id="btn-submit-edit-playlist" style="background:var(--spotify-white); color:#000; border:none; border-radius:500px; font-size:0.85rem; font-weight:700; padding:10px 24px; cursor:pointer;">Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- FLOATING MINIPLAYER FALLBACK WIDGET -->
+    <div class="floating-miniplayer" id="floating-miniplayer" style="display:none;" role="region" aria-label="Floating Miniplayer">
+      <img id="miniplayer-art" class="miniplayer-art" src="https://i.ytimg.com/vi/fHI8X4OXluQ/hqdefault.jpg" alt="Track cover">
+      <div class="miniplayer-meta">
+        <div id="miniplayer-title" class="miniplayer-title">Blinding Lights</div>
+        <div id="miniplayer-artist" class="miniplayer-artist">The Weeknd</div>
+      </div>
+      <div class="miniplayer-controls">
+        <button type="button" class="miniplayer-btn" id="btn-miniplayer-prev" aria-label="Previous">&#9198;</button>
+        <button type="button" class="miniplayer-btn play" id="btn-miniplayer-play" aria-label="Play or Pause">&#9654;</button>
+        <button type="button" class="miniplayer-btn" id="btn-miniplayer-next" aria-label="Next">&#9197;</button>
+        <button type="button" class="miniplayer-btn" id="btn-close-floating-miniplayer" aria-label="Close Miniplayer">&times;</button>
+      </div>
+    </div>
+
+    <!-- LOCAL AUDIO FILES PICKER INPUT -->
+    <input type="file" id="local-audio-file-input" accept=".mp3,.wav,.m4a,.ogg,.flac,audio/*" multiple style="display:none;">
+
   </div>
 
   <audio id="audio-engine" preload="auto" playsinline webkit-playsinline></audio>
   <audio id="bg-keepalive-engine" preload="auto" loop playsinline webkit-playsinline style="display:none;"></audio>
-  <script src="app.js?v=16" defer></script>
+  <script src="app.js?v=20" defer></script>
+  <script src="spotify-parity.js?v=20" defer></script>
 </body>
 </html>
