@@ -68,6 +68,12 @@ class PlaylistDetailBottomSheet : BottomSheetDialogFragment() {
             showRenameDialog(pl)
         }
 
+        binding.btnPlaylistRename.setOnLongClickListener {
+            val pl = PlaylistManager.getPlaylist(playlistId) ?: return@setOnLongClickListener true
+            showExportDialog(pl)
+            true
+        }
+
         binding.btnPlaylistDelete.setOnClickListener {
             val pl = PlaylistManager.getPlaylist(playlistId) ?: return@setOnClickListener
             com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext(), R.style.SpotifyAlertDialogTheme)
@@ -209,6 +215,24 @@ class PlaylistDetailBottomSheet : BottomSheetDialogFragment() {
                         Toast.makeText(ctx, "Updated \"$newTitle\"", Toast.LENGTH_SHORT).show()
                     }
                 }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showExportDialog(pl: Playlist) {
+        val ctx = requireContext()
+        val formats = arrayOf("Export as M3U", "Export as JSON")
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(ctx, R.style.SpotifyAlertDialogTheme)
+            .setTitle("Export \"${pl.title}\"")
+            .setItems(formats) { _, which ->
+                val content = if (which == 0) PlaylistManager.exportPlaylistAsM3u(pl) else PlaylistManager.exportPlaylistAsJson(pl)
+                val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_SUBJECT, pl.title)
+                    putExtra(android.content.Intent.EXTRA_TEXT, content)
+                }
+                startActivity(android.content.Intent.createChooser(sendIntent, "Export ${pl.title}"))
             }
             .setNegativeButton("Cancel", null)
             .show()

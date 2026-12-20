@@ -394,6 +394,37 @@ object PlaylistManager {
         postPlaylistAction(payload)
     }
 
+    fun exportPlaylistAsM3u(pl: Playlist): String {
+        val sb = StringBuilder("#EXTM3U\n#PLAYLIST:${pl.title}\n")
+        for (t in pl.tracks) {
+            val secs = (t.durationMs / 1000L).coerceAtLeast(0L)
+            sb.append("#EXTINF:$secs,${t.artist} - ${t.title}\n")
+            sb.append(t.youtubeId ?: t.id).append("\n")
+        }
+        return sb.toString()
+    }
+
+    fun exportPlaylistAsJson(pl: Playlist): String {
+        val arr = org.json.JSONArray()
+        for (t in pl.tracks) {
+            arr.put(JSONObject().apply {
+                put("id", t.id)
+                put("title", t.title)
+                put("artist", t.artist)
+                put("album", t.album)
+                put("youtubeId", t.youtubeId ?: "")
+                put("durationMs", t.durationMs)
+            })
+        }
+        return JSONObject().apply {
+            put("id", pl.id)
+            put("title", pl.title)
+            put("description", pl.description)
+            put("trackCount", pl.tracks.size)
+            put("tracks", arr)
+        }.toString(2)
+    }
+
     private fun syncDeleteWithBackend(playlistId: String) {
         executor.execute {
             try {
