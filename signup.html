@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign up - PMusic</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%231ed760'%3E%3Ccircle cx='12' cy='12' r='12'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="auth-pages.css">
+</head>
+<body>
+  <main class="sp-auth-page">
+    <section class="sp-auth-card" aria-labelledby="signup-heading">
+      <a href="/" class="sp-logo-link" aria-label="Back to PMusic">
+        <svg class="sp-logo-svg" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.48.66.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/>
+        </svg>
+      </a>
+
+      <h1 class="sp-auth-heading" id="signup-heading">Sign up to start listening</h1>
+
+      <div class="sp-auth-inner">
+        <div class="sp-alert" id="signup-alert" role="alert"></div>
+
+        <form class="sp-form" id="signup-form">
+          <div class="sp-field">
+            <label for="signup-username" class="sp-label">Email address or username</label>
+            <input type="text" id="signup-username" class="sp-input" placeholder="name@domain.com" required autocomplete="username">
+          </div>
+
+          <div class="sp-field">
+            <label for="signup-password" class="sp-label">Create a password</label>
+            <div class="sp-input-wrap">
+              <input type="password" id="signup-password" class="sp-input has-toggle" placeholder="At least 6 characters" required autocomplete="new-password">
+              <button type="button" class="sp-eye-btn" id="btn-toggle-signup-pwd" aria-label="Show or hide password">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="sp-field">
+            <label for="signup-confirm" class="sp-label">Confirm password</label>
+            <input type="password" id="signup-confirm" class="sp-input" placeholder="Repeat your password" required autocomplete="new-password">
+          </div>
+
+          <div class="sp-pw-rules" aria-live="polite">
+            <div class="sp-pw-rule" id="rule-len"><span class="sp-pw-dot"></span><span>At least 6 characters</span></div>
+            <div class="sp-pw-rule" id="rule-match"><span class="sp-pw-dot"></span><span>Passwords match</span></div>
+          </div>
+
+          <button type="submit" class="sp-submit-btn" id="btn-signup-submit">Sign Up</button>
+        </form>
+
+        <div class="sp-divider">or</div>
+
+        <a href="/" class="sp-outline-btn">Back to PMusic Player</a>
+      </div>
+
+      <div class="sp-footer-switch">
+        <span>Already have an account?</span>
+        <a href="login.html">Log in here</a>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const AUTH_TOKEN_KEY = 'pmusic_auth_token_v1';
+      const AUTH_USER_KEY = 'pmusic_auth_user_v1';
+      const alertEl = document.getElementById('signup-alert');
+      const formEl = document.getElementById('signup-form');
+      const usernameEl = document.getElementById('signup-username');
+      const passwordEl = document.getElementById('signup-password');
+      const confirmEl = document.getElementById('signup-confirm');
+      const ruleLen = document.getElementById('rule-len');
+      const ruleMatch = document.getElementById('rule-match');
+      const submitBtn = document.getElementById('btn-signup-submit');
+
+      function showAlert(msg, type) {
+        alertEl.textContent = msg;
+        alertEl.className = 'sp-alert show ' + (type || 'error');
+      }
+
+      function updateRules() {
+        const p = passwordEl.value;
+        const c = confirmEl.value;
+        ruleLen.classList.toggle('ok', p.length >= 6);
+        ruleMatch.classList.toggle('ok', p.length > 0 && p === c);
+      }
+
+      passwordEl.addEventListener('input', updateRules);
+      confirmEl.addEventListener('input', updateRules);
+
+      document.getElementById('btn-toggle-signup-pwd').addEventListener('click', function () {
+        passwordEl.type = passwordEl.type === 'password' ? 'text' : 'password';
+      });
+
+      formEl.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        const username = usernameEl.value.trim();
+        const password = passwordEl.value;
+        const confirm = confirmEl.value;
+
+        if (!username) {
+          showAlert('Please enter an email address or username.', 'error');
+          return;
+        }
+        if (password.length < 6) {
+          showAlert('Password must be at least 6 characters long.', 'error');
+          return;
+        }
+        if (password !== confirm) {
+          showAlert('Passwords do not match.', 'error');
+          return;
+        }
+
+        submitBtn.disabled = true;
+        try {
+          const res = await fetch('/api/auth/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+          });
+          const data = await res.json();
+          if (!res.ok || !data.success || !data.token) {
+            showAlert((data && data.error) || 'Could not create account.', 'error');
+            return;
+          }
+          localStorage.setItem(AUTH_TOKEN_KEY, data.token);
+          localStorage.setItem(AUTH_USER_KEY, JSON.stringify(data.user || { username }));
+          showAlert('Account created! Redirecting to PMusic...', 'success');
+          window.location.href = '/';
+        } catch (err) {
+          showAlert('Network error while connecting to server.', 'error');
+        } finally {
+          submitBtn.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

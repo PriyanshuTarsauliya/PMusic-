@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Log in - PMusic</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%231ed760'%3E%3Ccircle cx='12' cy='12' r='12'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="auth-pages.css">
+</head>
+<body>
+  <main class="sp-auth-page">
+    <section class="sp-auth-card" aria-labelledby="login-heading">
+      <a href="/" class="sp-logo-link" aria-label="Back to PMusic">
+        <svg class="sp-logo-svg" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.48.66.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/>
+        </svg>
+      </a>
+
+      <h1 class="sp-auth-heading" id="login-heading">Log in to PMusic</h1>
+
+      <div class="sp-auth-inner">
+        <div class="sp-provider-stack">
+          <button type="button" class="sp-outline-btn" id="btn-demo-login">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="#1ed760" aria-hidden="true"><path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z"/></svg>
+            <span>Continue with Demo User</span>
+          </button>
+          <a href="/" class="sp-outline-btn">
+            <span>Continue as Guest</span>
+          </a>
+        </div>
+
+        <div class="sp-divider">or</div>
+
+        <div class="sp-alert" id="login-alert" role="alert"></div>
+
+        <form class="sp-form" id="login-form">
+          <div class="sp-field">
+            <label for="login-username" class="sp-label">Email or username</label>
+            <input type="text" id="login-username" class="sp-input" placeholder="Email or username" required autocomplete="username">
+          </div>
+
+          <div class="sp-field">
+            <label for="login-password" class="sp-label">Password</label>
+            <div class="sp-input-wrap">
+              <input type="password" id="login-password" class="sp-input has-toggle" placeholder="Password" required autocomplete="current-password">
+              <button type="button" class="sp-eye-btn" id="btn-toggle-login-pwd" aria-label="Show or hide password">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="sp-remember-row">
+            <label class="sp-switch-label">
+              <input type="checkbox" class="sp-switch-input" id="login-remember" checked>
+              <span class="sp-switch-track"></span>
+              <span>Remember me</span>
+            </label>
+          </div>
+
+          <button type="submit" class="sp-submit-btn" id="btn-login-submit">Log In</button>
+
+          <button type="button" class="sp-helper-link" id="btn-forgot-pwd">Forgot your password?</button>
+        </form>
+      </div>
+
+      <div class="sp-footer-switch">
+        <span>Don't have an account?</span>
+        <a href="signup.html">Sign up for PMusic</a>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const AUTH_TOKEN_KEY = 'pmusic_auth_token_v1';
+      const AUTH_USER_KEY = 'pmusic_auth_user_v1';
+      const alertEl = document.getElementById('login-alert');
+      const formEl = document.getElementById('login-form');
+      const usernameEl = document.getElementById('login-username');
+      const passwordEl = document.getElementById('login-password');
+      const submitBtn = document.getElementById('btn-login-submit');
+      const demoBtn = document.getElementById('btn-demo-login');
+
+      function showAlert(msg, type) {
+        alertEl.textContent = msg;
+        alertEl.className = 'sp-alert show ' + (type || 'error');
+      }
+
+      document.getElementById('btn-toggle-login-pwd').addEventListener('click', function () {
+        passwordEl.type = passwordEl.type === 'password' ? 'text' : 'password';
+      });
+
+      document.getElementById('btn-forgot-pwd').addEventListener('click', function () {
+        showAlert('Use "Continue with Demo User" or create a new account on the Sign Up page.', 'success');
+      });
+
+      async function doLogin(username, password) {
+        submitBtn.disabled = true;
+        demoBtn.disabled = true;
+        try {
+          const res = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+          });
+          const data = await res.json();
+          if (!res.ok || !data.success || !data.token) {
+            showAlert((data && data.error) || 'Invalid username or password.', 'error');
+            return;
+          }
+          localStorage.setItem(AUTH_TOKEN_KEY, data.token);
+          localStorage.setItem(AUTH_USER_KEY, JSON.stringify(data.user || { username }));
+          showAlert('Logged in! Redirecting to PMusic...', 'success');
+          window.location.href = '/';
+        } catch (err) {
+          showAlert('Network error while connecting to server.', 'error');
+        } finally {
+          submitBtn.disabled = false;
+          demoBtn.disabled = false;
+        }
+      }
+
+      formEl.addEventListener('submit', function (e) {
+        e.preventDefault();
+        const u = usernameEl.value.trim();
+        const p = passwordEl.value;
+        if (!u || !p) {
+          showAlert('Please enter both your email/username and password.', 'error');
+          return;
+        }
+        doLogin(u, p);
+      });
+
+      demoBtn.addEventListener('click', function () {
+        doLogin('demo', 'demo123');
+      });
+    })();
+  </script>
+</body>
+</html>

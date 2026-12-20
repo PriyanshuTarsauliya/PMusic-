@@ -363,7 +363,13 @@ function loadUserLibrary() {
     const raw = localStorage.getItem(LIBRARY_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.map(t => ({
+          ...t,
+          name: stripMarkdownAndUrls(t.name || t.title || ''),
+          artist: stripMarkdownAndUrls(t.artist || 'Various Artists')
+        }));
+      }
     }
   } catch (e) {
     console.warn('Error loading localStorage library:', e);
@@ -1459,8 +1465,17 @@ function parseSongNamesFromText(rawText) {
   return candidates;
 }
 
+function stripMarkdownAndUrls(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/gi, '$1')
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 function cleanAndPush(str, targetList) {
-  let s = str.trim();
+  let s = stripMarkdownAndUrls(str);
   s = s.replace(/^(\d+[\.\)\:]|\*|\-|•|\[\d+\])\s*/, '').trim();
   s = s.replace(/^["'“](.*)["'”]$/, '$1').trim();
   if (s.length >= 2 && !/^(song|track|artist|album|name|playlist)$/i.test(s)) {
@@ -1469,8 +1484,33 @@ function cleanAndPush(str, targetList) {
 }
 
 async function resolveSingleSongQuery(query) {
+  const cleanQuery = stripMarkdownAndUrls(query);
   try {
-    const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=1`);
+    const localRes = await fetch(`/api/search?q=${encodeURIComponent(cleanQuery)}&limit=1`);
+    if (localRes.ok) {
+      const localData = await localRes.json();
+      const first = (localData.tracks && localData.tracks[0]) || (localData.results && localData.results[0]);
+      if (first && (first.name || first.title)) {
+        const durSec = first.duration || 180;
+        return {
+          id: first.id || `lib-${Date.now()}-${Math.random().toString(36).substring(2,6)}`,
+          name: stripMarkdownAndUrls(first.name || first.title),
+          artist: stripMarkdownAndUrls(first.artist || 'Various Artists'),
+          album: stripMarkdownAndUrls(first.album || 'Single'),
+          albumYear: first.albumYear || '2024',
+          duration: durSec,
+          durationFormatted: first.durationFormatted || formatDuration(durSec),
+          artwork: first.artwork || first.image || '',
+          previewUrl: first.previewUrl || null,
+          youtubeId: first.youtubeId || null,
+          addedAt: Date.now()
+        };
+      }
+    }
+  } catch (_) {}
+
+  try {
+    const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(cleanQuery)}&media=music&entity=song&limit=1`);
     if (res.ok) {
       const data = await res.json();
       if (data.results && data.results.length > 0) {
@@ -1492,18 +1532,22 @@ async function resolveSingleSongQuery(query) {
       }
     }
   } catch (err) {
-    console.warn('iTunes search error for query:', query, err);
+    console.warn('iTunes search error for query:', cleanQuery, err);
   }
 
   // Fallback: parse query into Title and Artist
-  let title = query;
+  let title = cleanQuery;
   let artist = 'Various Artists';
-  if (query.includes(' - ')) {
-    const parts = query.split(' - ');
+  const emMatch = cleanQuery.match(/^(.+?)\s+[—–]\s+(.+)$/);
+  if (emMatch) {
+    title = emMatch[1].trim();
+    artist = emMatch[2].trim();
+  } else if (cleanQuery.includes(' - ')) {
+    const parts = cleanQuery.split(' - ');
     artist = parts[0].trim();
     title = parts.slice(1).join(' - ').trim();
-  } else if (query.toLowerCase().includes(' by ')) {
-    const parts = query.split(/ by /i);
+  } else if (cleanQuery.toLowerCase().includes(' by ')) {
+    const parts = cleanQuery.split(/ by /i);
     title = parts[0].trim();
     artist = parts[1].trim();
   }
