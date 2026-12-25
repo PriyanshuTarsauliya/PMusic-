@@ -2167,9 +2167,20 @@ function handleMobileLockScreenSuspension() {
   console.log(`[Mobile Lock Screen] Handing off track "${track.name}" at ${curTime.toFixed(1)}s to background audio engine.`);
 
   if (track.previewUrl) {
+    try {
+      if (ytPlayer && typeof ytPlayer.pauseVideo === 'function') {
+        ytPlayer.pauseVideo();
+      }
+    } catch (_) {}
     State.activeEngine = 'audio';
     State.handoffFromYoutube = true;
+    audio.loop = false;
     audio.src = track.previewUrl;
+    audio.onended = () => {
+      if (!State.userExplicitlyPaused) {
+        playNextTrack({ backgroundAudioOnly: true });
+      }
+    };
 
     const dur = (audio.duration && !isNaN(audio.duration) && audio.duration > 0)
       ? audio.duration
@@ -2846,8 +2857,13 @@ function togglePlayPause() {
   }
 
   if (State.isPlaying) {
+    State.userExplicitlyPaused = false;
+    primeMobileAudioSession();
+    requestWakeLock();
     startStreamLeaseHeartbeat();
   } else {
+    State.userExplicitlyPaused = true;
+    releaseWakeLock();
     stopStreamLeaseHeartbeat();
   }
 
@@ -3248,17 +3264,17 @@ function updateAndroidMediaSession() {
   if (!('mediaSession' in navigator) || !State.currentTrack) return;
   try {
     const track = State.currentTrack;
-    const art = track.artwork || track.image || '';
+    const art = track.artwork || track.image || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=512&auto=format&fit=crop&q=80';
     navigator.mediaSession.metadata = new MediaMetadata({
       title: track.name || track.title || 'Unknown Title',
       artist: track.artist || 'PMusic Artist',
       album: track.album || 'PMusic - Spotify',
       artwork: [
-        { src: art, sizes: '96x96', type: 'image/jpeg' },
-        { src: art, sizes: '128x128', type: 'image/jpeg' },
-        { src: art, sizes: '192x192', type: 'image/jpeg' },
-        { src: art, sizes: '256x256', type: 'image/jpeg' },
-        { src: art, sizes: '512x512', type: 'image/jpeg' }
+        { src: art, sizes: '96x96' },
+        { src: art, sizes: '128x128' },
+        { src: art, sizes: '192x192' },
+        { src: art, sizes: '256x256' },
+        { src: art, sizes: '512x512' }
       ]
     });
 
@@ -3266,11 +3282,11 @@ function updateAndroidMediaSession() {
 
     navigator.mediaSession.setActionHandler('play', () => {
       State.userExplicitlyPaused = false;
-      togglePlayPause();
+      if (!State.isPlaying) togglePlayPause();
     });
     navigator.mediaSession.setActionHandler('pause', () => {
       State.userExplicitlyPaused = true;
-      togglePlayPause();
+      if (State.isPlaying) togglePlayPause();
     });
     navigator.mediaSession.setActionHandler('previoustrack', () => {
       State.userExplicitlyPaused = false;
