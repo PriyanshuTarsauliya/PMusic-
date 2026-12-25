@@ -89,8 +89,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
             SpotifySearchEngine.resolveBatchAsync(SpotifySearchEngine.defaultCuratedSongs, 16)
             loadMadeForYouSection()
         }
-        PlaybackManager.attachWebView(binding.webViewPlayer)
+        PlaybackManager.ensurePersistentWebView(applicationContext)
         PlaylistManager.init(this)
+        requestNotificationPermissionIfNeeded()
         UserLibraryManager.init(this)
         UserLibraryManager.syncFromBackend(sessionManager.getAuthToken()) {
             runOnUiThread {
@@ -360,7 +361,18 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
         binding.containerHome.visibility = View.GONE
         binding.containerSearch.visibility = View.VISIBLE
         binding.containerLibrary.visibility = View.GONE
+        binding.bottomPlayerBar.visibility = View.VISIBLE
         UbiTelemetryManager.log("navTabSelected", "Tab: Search")
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4001)
+            }
+        }
     }
 
     fun showLibraryTab() {
@@ -1646,6 +1658,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
     // PlaybackListener Callbacks
     // ==========================================================
     override fun onSongChanged(song: Song) {
+        binding.bottomPlayerBar.visibility = View.VISIBLE
         binding.tvPlayerTitle.text = song.title
         binding.tvPlayerArtist.text = song.artist
         binding.tvPlayerDuration.text = "• 0:00 / ${song.durationFormatted}"

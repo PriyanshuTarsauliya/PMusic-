@@ -97,6 +97,9 @@ object PlaybackManager {
     var smartShuffleEnabled: Boolean = false
     var normalizeVolume: Boolean = false
     var monoAudio: Boolean = false
+    @Volatile var lastPositionMs: Long = 0L
+    @Volatile var lastDurationMs: Long = 0L
+    private var lastNotifSyncAtMs: Long = 0L
     private var crossfadeTriggeredSongId: String? = null
     private var activeNativeEqualizer: Equalizer? = null
     private var activeLoudnessEnhancer: LoudnessEnhancer? = null
@@ -275,9 +278,14 @@ object PlaybackManager {
 
     fun updateMediaNotification() {
         val ctx = appContext ?: webView?.context?.applicationContext ?: return
-        if (currentSong != null) {
-            MediaPlaybackService.updateNotification(ctx, currentSong, isPlaying)
-        }
+        val song = currentSong ?: return
+        MediaPlaybackService.updateNotification(
+            ctx,
+            song,
+            isPlaying,
+            lastPositionMs,
+            lastDurationMs.takeIf { it > 0L } ?: song.getDurationMs().toLong()
+        )
     }
 
     private fun ensureAudioFocus(context: Context) {
@@ -443,6 +451,7 @@ object PlaybackManager {
                                 it.onPlaybackStateChanged(true)
                             }
                         }
+                        updateMediaNotification()
                     }
                     2 -> {
                         if (activeEngine == Engine.YOUTUBE) {
@@ -467,7 +476,14 @@ object PlaybackManager {
                 postMain {
                     val song = currentSong
                     val actualTotal = if (durationMs > 30000) durationMs else (song?.getDurationMs() ?: durationMs)
+                    lastPositionMs = currentMs.toLong().coerceAtLeast(0L)
+                    lastDurationMs = actualTotal.toLong().coerceAtLeast(0L)
                     listeners.forEach { it.onProgressUpdate(currentMs, actualTotal) }
+                    val now = System.currentTimeMillis()
+                    if (now - lastNotifSyncAtMs >= 3000L) {
+                        lastNotifSyncAtMs = now
+                        updateMediaNotification()
+                    }
 
                     // Smooth volume fade-out & advance when Crossfade > 0
                     val cfMs = crossfadeSec * 1000
@@ -496,6 +512,18 @@ object PlaybackManager {
                 }
             }
         }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun ensurePersistentWebView(context: Context) {
+        val appCtx = context.applicationContext
+        appContext = appCtx
+        if (this.webView != null) {
+            this.webView?.resumeTimers()
+            return
+        }
+        val persistentView = WebView(appCtx)
+        attachWebView(persistentView)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -744,7 +772,9 @@ object PlaybackManager {
         val ctx = appContext ?: webView?.context?.applicationContext
         if (ctx != null) {
             ensureAudioFocus(ctx)
-            MediaPlaybackService.startService(ctx, song, true)
+            lastPositionMs = 0L
+            lastDurationMs = song.getDurationMs().toLong()
+            MediaPlaybackService.startService(ctx, song, true, 0L, lastDurationMs)
         }
 
         if (isLocalSong(song)) {
@@ -1135,6 +1165,7 @@ object PlaybackManager {
     }
 
     fun seekTo(positionMs: Int) {
+        lastPositionMs = positionMs.toLong().coerceAtLeast(0L)
         if (activeEngine == Engine.YOUTUBE) {
             val sec = positionMs / 1000f
             webView?.post {
@@ -1146,6 +1177,7 @@ object PlaybackManager {
             val isLocal = currentSong?.let { isLocalSong(it) } == true
             mediaPlayer?.seekTo(if (isLocal) positionMs.coerceAtLeast(0) else (positionMs % 30000))
         }
+        updateMediaNotification()
     }
 
     fun getAudioSessionId(): Int? {
