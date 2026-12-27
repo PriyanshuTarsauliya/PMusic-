@@ -13,6 +13,7 @@ class LoginActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityLoginBinding
     private lateinit var sessionManager: SpotifySessionManager
+    private var isSignUpMode: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,18 +29,47 @@ class LoginActivity : AppCompatActivity() {
         binding = ActivityLoginBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        // Log In with User ID & Password
+        fun applyAuthModeUi() {
+            hideError()
+            if (isSignUpMode) {
+                binding.tvLoginTitle.text = "Sign up for PMusic"
+                binding.btnLogin.text = "Create Account"
+                binding.btnModeSignup.setBackgroundResource(R.drawable.bg_spotify_button)
+                binding.btnModeSignup.setTextColor(getColor(R.color.black))
+                binding.btnModeLogin.background = null
+                binding.btnModeLogin.setTextColor(getColor(R.color.spotify_subdued))
+            } else {
+                binding.tvLoginTitle.text = getString(R.string.login_title)
+                binding.btnLogin.text = getString(R.string.btn_login)
+                binding.btnModeLogin.setBackgroundResource(R.drawable.bg_spotify_button)
+                binding.btnModeLogin.setTextColor(getColor(R.color.black))
+                binding.btnModeSignup.background = null
+                binding.btnModeSignup.setTextColor(getColor(R.color.spotify_subdued))
+            }
+        }
+        binding.btnModeLogin.setOnClickListener {
+            isSignUpMode = false
+            applyAuthModeUi()
+        }
+        binding.btnModeSignup.setOnClickListener {
+            isSignUpMode = true
+            applyAuthModeUi()
+        }
+        applyAuthModeUi()
+
+        // Log In / Sign Up with User ID & Password
         binding.btnLogin.setOnClickListener {
             val username = binding.etUsername.text?.toString()?.trim().orEmpty()
             val password = binding.etPassword.text?.toString()?.trim().orEmpty()
+            val signUp = isSignUpMode
 
             if (username.isBlank()) {
-                showError("Please enter your Spotify User ID or Email.")
+                showError("Please enter your User ID or Email.")
                 return@setOnClickListener
             }
 
-            if (password.length < 4) {
-                showError("Password must be at least 4 characters.")
+            if (password.length < 6) {
+                showError("Password must be at least 6 characters.")
                 return@setOnClickListener
             }
 
@@ -47,21 +77,21 @@ class LoginActivity : AppCompatActivity() {
             binding.progressBar.visibility = View.VISIBLE
             binding.btnLogin.isEnabled = false
 
-            // Authenticate credentials against backend with failover and auto-registration
             java.util.concurrent.Executors.newSingleThreadExecutor().execute {
                 var token = ""
                 var success = false
                 var errorMsg = ""
-                var isNewAccount = false
+                val isNewAccount = signUp
                 var serverUserObj: org.json.JSONObject? = null
+                val endpoint = if (signUp) "/api/auth/register" else "/api/auth/login"
 
                 try {
-                    BackendConfig.executeWithFailover("/api/auth/login") { targetLoginUrl ->
-                        val url = java.net.URL(targetLoginUrl)
+                    BackendConfig.executeWithFailover(endpoint) { targetUrl ->
+                        val url = java.net.URL(targetUrl)
                         val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
                             requestMethod = "POST"
-                            connectTimeout = 3000
-                            readTimeout = 3000
+                            connectTimeout = 15000
+                            readTimeout = 15000
                             doOutput = true
                             setRequestProperty("Content-Type", "application/json")
                         }
@@ -79,52 +109,16 @@ class LoginActivity : AppCompatActivity() {
                             token = json.optString("token", "")
                             serverUserObj = json.optJSONObject("user")
                             success = true
-                        } else if (code == 401) {
+                        } else if (code == 400 || code == 401) {
                             val errBody = try {
                                 conn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
                             } catch (_: Exception) { "" }
                             val errJson = try { org.json.JSONObject(errBody) } catch (_: Exception) { null }
                             val errCode = errJson?.optString("code", "") ?: ""
-
-                            if (errCode == "USER_NOT_FOUND" || errBody.contains("USER_NOT_FOUND") || errBody.contains("Account not found")) {
-                                // User does not exist yet. Seamlessly register user account!
-                                conn.disconnect()
-                                val regUrl = java.net.URL(BackendConfig.getUrl("/api/auth/register"))
-                                val regConn = (regUrl.openConnection() as java.net.HttpURLConnection).apply {
-                                    requestMethod = "POST"
-                                    connectTimeout = 3000
-                                    readTimeout = 3000
-                                    doOutput = true
-                                    setRequestProperty("Content-Type", "application/json")
-                                }
-                                val regPayload = org.json.JSONObject().apply {
-                                    put("username", username)
-                                    put("password", password)
-                                }
-                                regConn.outputStream.use { os ->
-                                    os.write(regPayload.toString().toByteArray(Charsets.UTF_8))
-                                }
-                                val regCode = regConn.responseCode
-                                if (regCode == 200) {
-                                    val regText = regConn.inputStream.bufferedReader().use { it.readText() }
-                                    val regJson = org.json.JSONObject(regText)
-                                    token = regJson.optString("token", "")
-                                    serverUserObj = regJson.optJSONObject("user")
-                                    isNewAccount = true
-                                    success = true
-                                } else {
-                                    val regErrBody = try {
-                                        regConn.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
-                                    } catch (_: Exception) { "" }
-                                    val regErrJson = try { org.json.JSONObject(regErrBody) } catch (_: Exception) { null }
-                                    errorMsg = regErrJson?.optString("error", "Registration failed.") ?: "Registration failed."
-                                }
-                                regConn.disconnect()
-                                return@executeWithFailover
-                            } else if (errCode == "INVALID_PASSWORD") {
-                                errorMsg = "Incorrect password. Please try again."
-                            } else {
-                                errorMsg = errJson?.optString("error", "Invalid username or password.") ?: "Invalid username or password."
+                            errorMsg = when {
+                                errCode == "USER_NOT_FOUND" -> "Account not found. Switch to Sign Up to create an account."
+                                errCode == "INVALID_PASSWORD" -> "Incorrect password. Please try again."
+                                else -> errJson?.optString("error", "Invalid username or password.") ?: "Invalid username or password."
                             }
                         } else if (code == 429) {
                             errorMsg = "Too many attempts. Please back off."
@@ -139,6 +133,7 @@ class LoginActivity : AppCompatActivity() {
                 }
 
                 if (success) {
+                    PlaybackManager.authToken = token
                     val userObj = serverUserObj
                     if (userObj != null) {
                         UserLibraryManager.init(this@LoginActivity)

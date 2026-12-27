@@ -161,7 +161,7 @@ class MediaPlaybackService : Service() {
         when (action) {
             ACTION_START -> {
                 captureExtras(intent)
-                acquireLocks()
+                if (lastIsPlaying) acquireLocks() else releaseLocks()
                 startForegroundWithType(buildNotification())
                 updateMediaSessionState()
                 maybeLoadArtwork(lastArtworkUrl)

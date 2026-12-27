@@ -202,8 +202,11 @@ object PlaylistManager {
                 val url = URL(BackendConfig.getUrl("/api/user/playlists"))
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
-                    connectTimeout = 3000
-                    readTimeout = 3000
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    PlaybackManager.authToken?.takeIf { it.isNotBlank() }?.let {
+                        setRequestProperty("Authorization", "Bearer $it")
+                    }
                 }
 
                 if (conn.responseCode == 200) {
@@ -256,6 +259,9 @@ object PlaylistManager {
                     readTimeout = 3000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
+                    PlaybackManager.authToken?.takeIf { it.isNotBlank() }?.let {
+                        setRequestProperty("Authorization", "Bearer $it")
+                    }
                 }
 
                 val tracksArr = JSONArray()
@@ -302,6 +308,9 @@ object PlaylistManager {
                     readTimeout = 3000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
+                    PlaybackManager.authToken?.takeIf { it.isNotBlank() }?.let {
+                        setRequestProperty("Authorization", "Bearer $it")
+                    }
                 }
                 val trackObj = JSONObject().apply {
                     put("id", song.id)
@@ -338,6 +347,9 @@ object PlaylistManager {
                     readTimeout = 3000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
+                    PlaybackManager.authToken?.takeIf { it.isNotBlank() }?.let {
+                        setRequestProperty("Authorization", "Bearer $it")
+                    }
                 }
                 val payload = JSONObject().apply {
                     put("action", "removeTrack")
@@ -357,10 +369,13 @@ object PlaylistManager {
                 BackendConfig.executeWithFailover("/api/user/playlists") { fullUrl ->
                     val conn = (URL(fullUrl).openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
-                        connectTimeout = 3000
-                        readTimeout = 3000
+                        connectTimeout = 5000
+                        readTimeout = 5000
                         doOutput = true
                         setRequestProperty("Content-Type", "application/json")
+                        PlaybackManager.authToken?.takeIf { it.isNotBlank() }?.let {
+                            setRequestProperty("Authorization", "Bearer $it")
+                        }
                     }
                     try {
                         conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
@@ -431,8 +446,11 @@ object PlaylistManager {
                 val url = URL(BackendConfig.getUrl("/api/user/playlists/") + playlistId)
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "DELETE"
-                    connectTimeout = 3000
-                    readTimeout = 3000
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    PlaybackManager.authToken?.takeIf { it.isNotBlank() }?.let {
+                        setRequestProperty("Authorization", "Bearer $it")
+                    }
                 }
                 conn.responseCode
                 conn.disconnect()

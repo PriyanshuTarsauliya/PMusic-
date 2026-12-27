@@ -50,12 +50,51 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/tvLoginTitle" />
 
+        <!-- Log In / Sign Up Mode Toggle -->
+        <LinearLayout
+            android:id="@+id/layoutAuthModeToggle"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="24dp"
+            android:background="@color/spotify_card"
+            android:orientation="horizontal"
+            android:padding="4dp"
+            app:layout_constraintTop_toBottomOf="@id/tvLoginSubtitle">
+
+            <TextView
+                android:id="@+id/btnModeLogin"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/bg_spotify_button"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="Log In"
+                android:textColor="@color/black"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnModeSignup"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="Sign Up"
+                android:textColor="@color/spotify_subdued"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
         <!-- User ID / Email Input -->
         <com.google.android.material.textfield.TextInputLayout
             android:id="@+id/layoutUsername"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="36dp"
+            android:layout_marginTop="20dp"
             android:textColorHint="@color/spotify_subdued"
             app:boxBackgroundColor="@color/spotify_card"
             app:boxCornerRadiusBottomEnd="8dp"
@@ -64,7 +103,7 @@
             app:boxCornerRadiusTopStart="8dp"
             app:boxStrokeColor="@color/spotify_green"
             app:hintTextColor="@color/spotify_green"
-            app:layout_constraintTop_toBottomOf="@id/tvLoginSubtitle">
+            app:layout_constraintTop_toBottomOf="@id/layoutAuthModeToggle">
 
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/etUsername"

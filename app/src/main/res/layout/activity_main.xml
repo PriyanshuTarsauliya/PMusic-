@@ -2076,7 +2076,7 @@
                     tools:text="Blinding Lights" />
 
                 <LinearLayout
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:gravity="center_vertical"
@@ -2084,21 +2084,22 @@
 
                     <TextView
                         android:id="@+id/tvPlayerArtist"
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_weight="1"
                         android:ellipsize="end"
                         android:maxLines="1"
                         android:textColor="@color/spotify_subdued"
-                        android:textSize="12sp"
+                        android:textSize="11sp"
                         tools:text="The Weeknd" />
 
                     <TextView
                         android:id="@+id/tvPlayerDuration"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
+                        android:layout_marginStart="4dp"
                         android:textColor="@color/spotify_green"
-                        android:textSize="11sp"
+                        android:textSize="10sp"
                         android:textStyle="bold"
                         tools:text="• 0:00 / 3:20" />
                 </LinearLayout>
@@ -2108,16 +2109,16 @@
             <TextView
                 android:id="@+id/btnPlayerSpeed"
                 android:layout_width="wrap_content"
-                android:layout_height="24dp"
-                android:layout_marginEnd="4dp"
+                android:layout_height="22dp"
+                android:layout_marginEnd="2dp"
                 android:background="@drawable/bg_speed_pill"
                 android:gravity="center"
-                android:minWidth="36dp"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
+                android:minWidth="30dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
                 android:text="1.0x"
                 android:textColor="@color/spotify_subdued"
-                android:textSize="10sp"
+                android:textSize="9sp"
                 android:textStyle="bold"
                 android:clickable="true"
                 android:focusable="true"
@@ -2126,22 +2127,22 @@
             <!-- Spotify Mobile Mini-Player Heart Button -->
             <ImageButton
                 android:id="@+id/btnPlayerLike"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
+                android:layout_width="28dp"
+                android:layout_height="30dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Like Song"
-                android:padding="6dp"
+                android:padding="4dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_heart_outline" />
 
             <!-- Previous -->
             <ImageButton
                 android:id="@+id/btnPlayerPrev"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
+                android:layout_width="28dp"
+                android:layout_height="30dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Previous"
-                android:padding="5dp"
+                android:padding="3dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_skip_previous"
                 android:visibility="visible"
@@ -2150,24 +2151,24 @@
             <!-- Play / Pause -->
             <ImageButton
                 android:id="@+id/btnPlayerPlayPause"
-                android:layout_width="38dp"
-                android:layout_height="38dp"
-                android:layout_marginStart="1dp"
-                android:layout_marginEnd="1dp"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginStart="0dp"
+                android:layout_marginEnd="0dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Play/Pause"
-                android:padding="6dp"
+                android:padding="5dp"
                 android:src="@drawable/ic_play"
                 app:tint="@color/spotify_white" />
 
             <!-- Next -->
             <ImageButton
                 android:id="@+id/btnPlayerNext"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
+                android:layout_width="28dp"
+                android:layout_height="30dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Next"
-                android:padding="5dp"
+                android:padding="3dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_skip_next"
                 app:tint="@color/spotify_white" />

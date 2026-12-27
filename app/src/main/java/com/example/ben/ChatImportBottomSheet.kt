@@ -23,20 +23,29 @@ class ChatImportBottomSheet : BottomSheetDialogFragment() {
         const val TAG = "ChatImportBottomSheet"
         fun newInstance() = ChatImportBottomSheet()
 
+        fun stripMarkdownAndUrls(input: String): String {
+            return input
+                .replace(Regex("""\[([^\]]+)\]\((?:https?://)?[^)\s]+\)"""), "$1")
+                .replace(Regex("""https?://\S+"""), "")
+                .replace(Regex("""(?i)\b(?:open\.spotify\.com|spotify\.link|youtube\.com|youtu\.be|music\.apple\.com|www\.)\S*"""), "")
+                .replace(Regex("""\s{2,}"""), " ")
+                .trim()
+        }
+
         /**
          * Extracts song query candidates from various text formats.
          */
         fun extractSongQueries(rawText: String): List<String> {
-            val text = rawText.trim()
+            val text = stripMarkdownAndUrls(rawText)
             if (text.isBlank()) return emptyList()
 
             // 1. Line-by-line parsing
             val lines = text.lines()
                 .map { line ->
                     // Strip leading numbers: "1. ", "2) ", "3 - ", "• ", "- "
-                    line.replace(Regex("""^\s*(?:\d+\s*[\.\)\-:]|[\*\-•])\s*"""), "").trim()
+                    stripMarkdownAndUrls(line.replace(Regex("""^\s*(?:\d+\s*[\.\)\-:]|[\*\-•])\s*"""), "").trim())
                 }
-                .filter { it.length >= 2 && !it.startsWith("//") && !it.startsWith("#") }
+                .filter { it.length >= 2 && !it.startsWith("//") && !it.startsWith("#") && !it.endsWith(":") }
 
             if (lines.size > 1) {
                 return lines

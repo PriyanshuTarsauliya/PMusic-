@@ -147,10 +147,26 @@ class MainActivity : AppCompatActivity(), PlaybackManager.PlaybackListener {
     }
 
     fun performLogout() {
+        val token = sessionManager.getAuthToken()
+        if (token.isNotBlank()) {
+            java.util.concurrent.Executors.newSingleThreadExecutor().execute {
+                try {
+                    BackendConfig.executeWithFailover("/api/auth/logout") { logoutUrl ->
+                        val conn = (java.net.URL(logoutUrl).openConnection() as java.net.HttpURLConnection).apply {
+                            requestMethod = "POST"
+                            connectTimeout = 4000
+                            readTimeout = 4000
+                            setRequestProperty("Authorization", "Bearer $token")
+                        }
+                        try { conn.responseCode } finally { conn.disconnect() }
+                    }
+                } catch (_: Exception) {}
+            }
+        }
         sessionManager.logout()
         PlaybackManager.release()
         UbiTelemetryManager.log("hitLogout", "User logged out")
-        Toast.makeText(this, "Logged out of Spotify", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Logged out of PMusic", Toast.LENGTH_SHORT).show()
         startActivity(Intent(this, LoginActivity::class.java))
         finish()
     }

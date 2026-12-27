@@ -100,6 +100,7 @@ object PlaybackManager {
     @Volatile var lastPositionMs: Long = 0L
     @Volatile var lastDurationMs: Long = 0L
     private var lastNotifSyncAtMs: Long = 0L
+    private var consecutiveYtErrors: Int = 0
     private var crossfadeTriggeredSongId: String? = null
     private var activeNativeEqualizer: Equalizer? = null
     private var activeLoudnessEnhancer: LoudnessEnhancer? = null
@@ -407,12 +408,18 @@ object PlaybackManager {
 
                         val totalDuration = song.getDurationMs()
                         val currentPos = mediaPlayerProgressMs.toInt()
+                        lastPositionMs = currentPos.toLong().coerceAtLeast(0L)
+                        lastDurationMs = totalDuration.toLong().coerceAtLeast(0L)
                         if (currentPos >= totalDuration) {
                             Log.d(TAG, "MediaPlayer reached full song duration: ${totalDuration}ms. Auto-advancing...")
                             playNext(fromEnded = true)
                             return
                         }
                         listeners.forEach { it.onProgressUpdate(currentPos, totalDuration) }
+                        if (now - lastNotifSyncAtMs >= 3000L) {
+                            lastNotifSyncAtMs = now
+                            updateMediaNotification()
+                        }
                     }
                 }
             }
@@ -445,6 +452,7 @@ object PlaybackManager {
                     1 -> {
                         activeEngine = Engine.YOUTUBE
                         isPlaying = true
+                        consecutiveYtErrors = 0
                         currentSong?.let { song ->
                             listeners.forEach {
                                 it.onSongChanged(song)
@@ -463,7 +471,7 @@ object PlaybackManager {
                     0 -> {
                         if (activeEngine == Engine.YOUTUBE) {
                             Log.d(TAG, "Full YouTube song completed, auto-advancing to next track...")
-                            playNext()
+                            playNext(fromEnded = true)
                         }
                     }
                 }
@@ -506,9 +514,16 @@ object PlaybackManager {
             postMain {
                 val song = currentSong
                 if (song != null && song.audioUrl.isNotBlank() && !song.audioUrl.contains("youtube.com/watch")) {
+                    consecutiveYtErrors = 0
                     playViaMediaPlayer(song)
-                } else {
+                } else if (consecutiveYtErrors < 2) {
+                    consecutiveYtErrors += 1
                     playNext(fromEnded = true)
+                } else {
+                    consecutiveYtErrors = 0
+                    isPlaying = false
+                    listeners.forEach { it.onPlaybackStateChanged(false) }
+                    updateMediaNotification()
                 }
             }
         }
