@@ -220,10 +220,25 @@ runTest('SlidingWindowRateLimiter tracks quota and enforces delay', () => {
 
   await runAsyncTest('HTTP Cluster: Custom Playlists REST Engine', async () => {
     try {
+      // Authenticate throwaway user (playlists are now strictly auth-protected & isolated)
+      const uName = `pl_test_${Date.now().toString(36)}`;
+      const regRes = await fetch('http://localhost:3456/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: uName, password: 'TestPassword123!' })
+      });
+      assert.strictEqual(regRes.status, 200, `Register status was ${regRes.status}`);
+      const regData = await regRes.json();
+      const authHeaders = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${regData.token}` };
+
+      // 0. Unauthenticated request must be rejected (401)
+      const unauthRes = await fetch('http://localhost:3456/api/user/playlists');
+      assert.strictEqual(unauthRes.status, 401, `Expected 401 unauth, got ${unauthRes.status}`);
+
       // 1. Create Playlist
       const createRes = await fetch('http://localhost:3456/api/user/playlists', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({ action: 'create', title: 'Automated Test Playlist', description: 'Test description' })
       });
       assert(createRes.status === 200 || createRes.status === 201, `Status was ${createRes.status}`);
@@ -235,7 +250,7 @@ runTest('SlidingWindowRateLimiter tracks quota and enforces delay', () => {
       // 2. Add Track to Playlist
       const addRes = await fetch('http://localhost:3456/api/user/playlists', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
           action: 'addTrack',
           playlistId: plId,
@@ -248,14 +263,14 @@ runTest('SlidingWindowRateLimiter tracks quota and enforces delay', () => {
       assert.strictEqual(addData.playlist.tracks.length, 1);
 
       // 3. Get Playlists
-      const getRes = await fetch('http://localhost:3456/api/user/playlists');
+      const getRes = await fetch('http://localhost:3456/api/user/playlists', { headers: authHeaders });
       assert.strictEqual(getRes.status, 200);
       const getData = await getRes.json();
       assert(Array.isArray(getData.playlists));
       assert(getData.playlists.some(p => p.id === plId));
 
       // 3b. Get Playlist by ID
-      const getSingleRes = await fetch(`http://localhost:3456/api/user/playlists/${encodeURIComponent(plId)}`);
+      const getSingleRes = await fetch(`http://localhost:3456/api/user/playlists/${encodeURIComponent(plId)}`, { headers: authHeaders });
       assert.strictEqual(getSingleRes.status, 200);
       const getSingleData = await getSingleRes.json();
       assert(getSingleData.success);
@@ -263,7 +278,8 @@ runTest('SlidingWindowRateLimiter tracks quota and enforces delay', () => {
 
       // 4. Delete Playlist
       const delRes = await fetch(`http://localhost:3456/api/user/playlists/${encodeURIComponent(plId)}`, {
-        method: 'DELETE'
+        method: 'DELETE',
+        headers: authHeaders
       });
       assert.strictEqual(delRes.status, 200);
       const delData = await delRes.json();

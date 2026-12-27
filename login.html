@@ -91,7 +91,7 @@
       });
 
       document.getElementById('btn-forgot-pwd').addEventListener('click', function () {
-        showAlert('Use "Continue with Demo User" or create a new account on the Sign Up page.', 'success');
+        showAlert('Self-hosted accounts do not have email reset. Create a new account on Sign Up or use Demo User.', 'error');
       });
 
       async function doLogin(username, password) {
@@ -108,8 +108,13 @@
             showAlert((data && data.error) || 'Invalid username or password.', 'error');
             return;
           }
-          localStorage.setItem(AUTH_TOKEN_KEY, data.token);
-          localStorage.setItem(AUTH_USER_KEY, JSON.stringify(data.user || { username }));
+          const remember = document.getElementById('login-remember').checked;
+          const store = remember ? localStorage : sessionStorage;
+          const other = remember ? sessionStorage : localStorage;
+          other.removeItem(AUTH_TOKEN_KEY);
+          other.removeItem(AUTH_USER_KEY);
+          store.setItem(AUTH_TOKEN_KEY, data.token);
+          store.setItem(AUTH_USER_KEY, JSON.stringify(data.user || { username }));
           showAlert('Logged in! Redirecting to PMusic...', 'success');
           window.location.href = '/';
         } catch (err) {

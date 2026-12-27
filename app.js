@@ -332,8 +332,8 @@ const AUTH_USER_KEY = 'pmusic_auth_user_v1';
 
 function loadStoredAuth() {
   try {
-    const token = localStorage.getItem(AUTH_TOKEN_KEY);
-    const userRaw = localStorage.getItem(AUTH_USER_KEY);
+    const token = localStorage.getItem(AUTH_TOKEN_KEY) || sessionStorage.getItem(AUTH_TOKEN_KEY);
+    const userRaw = localStorage.getItem(AUTH_USER_KEY) || sessionStorage.getItem(AUTH_USER_KEY);
     const user = userRaw ? JSON.parse(userRaw) : null;
     return { token: token || null, user: user || null };
   } catch (e) {
@@ -528,7 +528,7 @@ function showBannerToast(msg, duration = 3500) {
     toast.id = 'pmusic-toast-banner';
     toast.style.cssText = `
       position: fixed;
-      bottom: calc(var(--player-height) + 18px);
+      bottom: calc(var(--player-height, 86px) + var(--mobile-nav-height, 54px) + 18px);
       left: 50%;
       transform: translateX(-50%) translateY(20px);
       background: #1ed760;
@@ -538,13 +538,14 @@ function showBannerToast(msg, duration = 3500) {
       padding: 10px 22px;
       border-radius: 500px;
       box-shadow: 0 8px 24px rgba(0,0,0,0.7);
-      z-index: 9999;
+      z-index: 10050;
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.25s ease, transform 0.25s ease;
       display: flex;
       align-items: center;
       gap: 8px;
+      max-width: calc(100vw - 24px);
     `;
     document.body.appendChild(toast);
   }
@@ -1440,8 +1441,8 @@ Taylor Swift - Cruel Summer`,
 function parseSongNamesFromText(rawText) {
   if (!rawText || !rawText.trim()) return [];
 
-  // Remove common conversational fluff
-  let text = rawText
+  // Strip markdown links/URLs BEFORE comma splitting so commas inside link labels survive
+  let text = stripMarkdownAndUrls(rawText)
     .replace(/^(hey|hi|hello|please|can you|could you|i want to|add|save|these songs|to my library|to the library|here are|my list of songs|thanks)[:,\s]*/gim, '')
     .replace(/(please add them|add to library|thank you|thanks).*$/gim, '');
 
@@ -1450,9 +1451,9 @@ function parseSongNamesFromText(rawText) {
 
   for (let line of lines) {
     line = line.trim();
-    if (!line) continue;
+    if (!line || /:\s*$/.test(line)) continue;
 
-    if (line.includes(',') && !line.includes(' - ') && !line.includes(' by ')) {
+    if (line.includes(',') && !line.includes(' - ') && !line.includes(' — ') && !line.includes(' – ') && !line.includes(' by ')) {
       const parts = line.split(',');
       for (let p of parts) {
         cleanAndPush(p, candidates);
@@ -1468,8 +1469,9 @@ function parseSongNamesFromText(rawText) {
 function stripMarkdownAndUrls(str) {
   if (!str) return '';
   return String(str)
-    .replace(/\[([^\]]+)\]\(https?:\/\/[^)]+\)/gi, '$1')
+    .replace(/\[([^\]]+)\]\((?:https?:\/\/)?[^)\s]+\)/gi, '$1')
     .replace(/https?:\/\/\S+/gi, '')
+    .replace(/\b(?:open\.spotify\.com|spotify\.link|youtube\.com|youtu\.be|music\.apple\.com|www\.)\S*/gi, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
 }
@@ -1544,8 +1546,8 @@ async function resolveSingleSongQuery(query) {
     artist = emMatch[2].trim();
   } else if (cleanQuery.includes(' - ')) {
     const parts = cleanQuery.split(' - ');
-    artist = parts[0].trim();
-    title = parts.slice(1).join(' - ').trim();
+    title = parts[0].trim();
+    artist = parts.slice(1).join(' - ').trim();
   } else if (cleanQuery.toLowerCase().includes(' by ')) {
     const parts = cleanQuery.split(/ by /i);
     title = parts[0].trim();
@@ -2667,6 +2669,8 @@ async function playFullTrack(track) {
   State.currentTrack = track;
   State.userExplicitlyPaused = false;
   State.isPlaying = true;
+  primeMobileAudioSession();
+  requestWakeLock();
   if (window.SpotifyParity && typeof window.SpotifyParity.recordRecentlyPlayed === 'function') {
     window.SpotifyParity.recordRecentlyPlayed(track);
   }
@@ -2871,11 +2875,29 @@ function togglePlayPause() {
   logUbiEvent(State.isPlaying ? 'hitResume' : 'hitPause', State.currentTrack.name);
 }
 
-async function fetchRadioRecommendations(track, limit = 12) {
+async function fetchRadioRecommendations(track, limit = 12, extraOpts = null) {
   const artist = (track && track.artist) || 'The Weeknd';
   const name = (track && track.name) || '';
+  const opts = extraOpts || (window.SpotifyParity && typeof window.SpotifyParity.getRadioDials === 'function'
+    ? window.SpotifyParity.getRadioDials()
+    : {});
+  const params = new URLSearchParams({
+    track: name,
+    artist,
+    limit: String(limit)
+  });
+  if (opts.discovery !== undefined) params.set('discovery', String(opts.discovery));
+  if (opts.langLock) params.set('langLock', '1');
+  if (opts.mood) params.set('mood', String(opts.mood));
+  if (Array.isArray(opts.excludeArtists) && opts.excludeArtists.length > 0) {
+    params.set('excludeArtists', opts.excludeArtists.join(','));
+  }
+  if (Array.isArray(opts.excludeIds) && opts.excludeIds.length > 0) {
+    params.set('excludeIds', opts.excludeIds.join(','));
+  }
+  if (track && track.duration) params.set('seedDuration', String(track.duration));
   try {
-    const res = await fetch(`/api/radio?track=${encodeURIComponent(name)}&artist=${encodeURIComponent(artist)}&limit=${limit}`, {
+    const res = await fetch(`/api/radio?${params.toString()}`, {
       signal: AbortSignal.timeout(4500)
     });
     if (res.ok) {
@@ -5093,9 +5115,14 @@ async function showPlaylistDetail(playlist, pushHistory = true) {
   if (delBtn) {
     delBtn.onclick = async () => {
       if (!confirm(`Delete playlist "${playlist.title}"?`)) return;
-      try {
-        await fetch(`/api/user/playlists/${encodeURIComponent(playlist.id)}`, { method: 'DELETE' });
-      } catch (_) {}
+      if (State.authToken) {
+        try {
+          await fetch(`/api/user/playlists/${encodeURIComponent(playlist.id)}`, {
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${State.authToken}` }
+          });
+        } catch (_) {}
+      }
       State.userPlaylists = State.userPlaylists.filter(p => p.id !== playlist.id);
       saveUserPlaylistsLocal();
       renderSidebarPlaylists();
@@ -6617,17 +6644,21 @@ document.addEventListener('DOMContentLoaded', () => {
   // ==========================================================================
 
   async function loadUserPlaylists() {
-    try {
-      const res = await fetch('/api/user/playlists');
-      if (res.ok) {
-        const data = await res.json();
-        State.userPlaylists = data.playlists || [];
-        saveUserPlaylistsLocal();
-        renderSidebarPlaylists();
-        return;
+    if (State.authToken) {
+      try {
+        const res = await fetch('/api/user/playlists', {
+          headers: { 'Authorization': `Bearer ${State.authToken}` }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          State.userPlaylists = data.playlists || [];
+          saveUserPlaylistsLocal();
+          renderSidebarPlaylists();
+          return;
+        }
+      } catch (e) {
+        console.warn('Failed to fetch user playlists from backend:', e);
       }
-    } catch (e) {
-      console.warn('Failed to fetch user playlists from backend:', e);
     }
     try {
       const local = localStorage.getItem('pmusic_user_playlists');
@@ -6736,24 +6767,26 @@ document.addEventListener('DOMContentLoaded', () => {
       tracks: initialTrack ? [initialTrack] : []
     };
 
-    try {
-      const res = await fetch('/api/user/playlists', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'create', title, description, artwork, curator: curatorName, tracks: newPl.tracks })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.playlist) {
-          State.userPlaylists.unshift(data.playlist);
-          saveUserPlaylistsLocal();
-          renderSidebarPlaylists();
-          showPlaylistDetail(data.playlist);
-          showFloatingToast(`Created playlist "${title}"`);
-          return;
+    if (State.authToken) {
+      try {
+        const res = await fetch('/api/user/playlists', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${State.authToken}` },
+          body: JSON.stringify({ action: 'create', title, description, artwork, curator: curatorName, tracks: newPl.tracks })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.playlist) {
+            State.userPlaylists.unshift(data.playlist);
+            saveUserPlaylistsLocal();
+            renderSidebarPlaylists();
+            showPlaylistDetail(data.playlist);
+            showFloatingToast(`Created playlist "${title}"`);
+            return;
+          }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
 
     State.userPlaylists.unshift(newPl);
     saveUserPlaylistsLocal();
@@ -6774,13 +6807,15 @@ document.addEventListener('DOMContentLoaded', () => {
     saveUserPlaylistsLocal();
     renderSidebarPlaylists();
 
-    try {
-      await fetch('/api/user/playlists', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'addTrack', playlistId, track })
-      });
-    } catch (_) {}
+    if (State.authToken) {
+      try {
+        await fetch('/api/user/playlists', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${State.authToken}` },
+          body: JSON.stringify({ action: 'addTrack', playlistId, track })
+        });
+      } catch (_) {}
+    }
 
     showFloatingToast(`Added "${track.name}" to "${pl.title}"`);
   }
@@ -6791,13 +6826,15 @@ document.addEventListener('DOMContentLoaded', () => {
     pl.tracks = pl.tracks.filter(t => t.id !== trackId);
     saveUserPlaylistsLocal();
     renderSidebarPlaylists();
-    try {
-      await fetch('/api/user/playlists', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'removeTrack', playlistId, trackId })
-      });
-    } catch (_) {}
+    if (State.authToken) {
+      try {
+        await fetch('/api/user/playlists', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${State.authToken}` },
+          body: JSON.stringify({ action: 'removeTrack', playlistId, trackId })
+        });
+      } catch (_) {}
+    }
     showFloatingToast(`Removed song from "${pl.title}"`);
   }
   window.removeTrackFromUserPlaylist = removeTrackFromUserPlaylist;

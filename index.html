@@ -20,8 +20,8 @@
   <link rel="preconnect" href="https://s.ytimg.com">
   <link rel="preconnect" href="https://itunes.apple.com">
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="preload" href="styles.css?v=23" as="style">
-  <link rel="stylesheet" href="styles.css?v=23">
+  <link rel="preload" href="styles.css?v=25" as="style">
+  <link rel="stylesheet" href="styles.css?v=25">
   <!-- YouTube IFrame API for Real Full-Length Song Playback (loaded asynchronously to eliminate render blocking) -->
   <script src="https://www.youtube.com/iframe_api" async></script>
 </head>
@@ -40,11 +40,11 @@
           <button class="sidebar-mobile-close-btn" id="btn-sidebar-close" aria-label="Close sidebar">&times;</button>
         </div>
         <ul class="sidebar-nav-list">
-          <li class="sidebar-nav-item" id="nav-btn-home">
+          <li class="sidebar-nav-item active" id="nav-btn-home">
             <svg class="sidebar-nav-icon" viewBox="0 0 24 24"><path d="M12.5 3.247a1 1 0 0 0-1 0L4 7.577V20h4.5v-6a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v6H20V7.577l-7.5-4.33zm-2-1.732a3 3 0 0 1 3 0l7.5 4.33A2 2 0 0 1 22 7.577V21a1 1 0 0 1-1 1h-6.5a1 1 0 0 1-1-1v-5h-3v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7.577a2 2 0 0 1 .99-1.731l7.5-4.33z"/></svg>
             <span>Home</span>
           </li>
-          <li class="sidebar-nav-item active" id="nav-btn-search">
+          <li class="sidebar-nav-item" id="nav-btn-search">
             <svg class="sidebar-nav-icon" viewBox="0 0 24 24"><path d="M10.533 1.278.434 11.377a1.5 1.5 0 0 0 0 2.122l10.1 10.1a1.5 1.5 0 0 0 2.121 0l10.1-10.1a1.5 1.5 0 0 0 0-2.122L12.654 1.278a1.5 1.5 0 0 0-2.121 0zM12 4.106l8.979 8.979L12 22.064l-8.979-8.979L12 4.106zM15.353 11a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z"/></svg>
             <span>Search</span>
           </li>
@@ -922,7 +922,7 @@ Or write: 'Hey add Shape of You, Perfect, and Faded to my library'"></textarea>
         <div class="chat-modal-footer">
           <div class="chat-footer-badge">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg>
-            <span>Permanent Storage Active: Saved to browser LocalStorage & server data/library.json</span>
+            <span>Permanent Storage Active: Saved to browser LocalStorage &amp; your account cloud library</span>
           </div>
         </div>
 
@@ -1630,7 +1630,7 @@ Or write: 'Hey add Shape of You, Perfect, and Faded to my library'"></textarea>
 
   <audio id="audio-engine" preload="auto" playsinline webkit-playsinline></audio>
   <audio id="bg-keepalive-engine" preload="auto" loop playsinline webkit-playsinline style="display:none;"></audio>
-  <script src="app.js?v=23" defer></script>
-  <script src="spotify-parity.js?v=23" defer></script>
+  <script src="app.js?v=25" defer></script>
+  <script src="spotify-parity.js?v=25" defer></script>
 </body>
 </html>

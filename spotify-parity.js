@@ -76,10 +76,64 @@
     } catch (_) {}
   }
 
+  const RADIO_DIALS_KEY = 'pmusic_radio_dials_v1';
+  const NEVER_REC_KEY = 'pmusic_never_recommend_v1';
+  let radioDials = (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(RADIO_DIALS_KEY) || '{}');
+      return {
+        discovery: Number.isFinite(Number(saved.discovery)) ? Math.min(Math.max(Number(saved.discovery), 0), 100) : 40,
+        langLock: Boolean(saved.langLock),
+        incognito: false,
+        excludeArtists: []
+      };
+    } catch (_) {
+      return { discovery: 40, langLock: false, incognito: false, excludeArtists: [] };
+    }
+  })();
+
+  function getNeverRecommendIds() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(NEVER_REC_KEY) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) { return []; }
+  }
+
+  function addNeverRecommend(track) {
+    if (!track) return;
+    const key = String(track.id || track.name || '').trim().toLowerCase();
+    if (!key) return;
+    const list = getNeverRecommendIds();
+    if (!list.includes(key)) {
+      list.unshift(key);
+      try { localStorage.setItem(NEVER_REC_KEY, JSON.stringify(list.slice(0, 100))); } catch (_) {}
+    }
+  }
+
+  function saveRadioDials() {
+    try {
+      localStorage.setItem(RADIO_DIALS_KEY, JSON.stringify({
+        discovery: radioDials.discovery,
+        langLock: radioDials.langLock
+      }));
+    } catch (_) {}
+  }
+
+  function getRadioDials() {
+    return {
+      discovery: radioDials.discovery,
+      langLock: radioDials.langLock,
+      incognito: radioDials.incognito,
+      excludeArtists: [...radioDials.excludeArtists],
+      excludeIds: getNeverRecommendIds()
+    };
+  }
+
   function recordRecentlyPlayed(track) {
     const b = bridge();
     const State = b.State;
     if (!State || !track || !track.name) return;
+    if (radioDials.incognito) return;
     if (!Array.isArray(State.recentlyPlayed)) State.recentlyPlayed = [];
     const key = `${track.name || ''}::${track.artist || ''}`.toLowerCase();
     State.recentlyPlayed = [
@@ -910,6 +964,60 @@
 
     container.innerHTML = '';
 
+    // Transparent Steering: Session Dials + Incognito Mood bar inside Queue Drawer
+    if (State.queueTab !== 'history') {
+      const dials = document.createElement('div');
+      dials.className = 'radio-dials-panel';
+      dials.innerHTML = `
+        <div class="radio-dials-row">
+          <span class="radio-dials-lbl">Familiar</span>
+          <input type="range" id="radio-dial-discovery" class="radio-dial-slider" min="0" max="100" value="${radioDials.discovery}" aria-label="Familiar to Discovery slider">
+          <span class="radio-dials-lbl">Discovery</span>
+        </div>
+        <div class="radio-dials-chips">
+          <button type="button" class="radio-dial-chip ${radioDials.langLock ? 'active' : ''}" id="btn-dial-lang-lock" title="Keep queue in the seed song's language">Lang Lock</button>
+          <button type="button" class="radio-dial-chip ${radioDials.incognito ? 'active' : ''}" id="btn-dial-incognito" title="Pause history &amp; taste updates for this session">Incognito</button>
+          <button type="button" class="radio-dial-chip radio-dial-refresh" id="btn-dial-refresh" title="Refresh Up Next using these dials">Steer</button>
+        </div>
+        ${radioDials.excludeArtists.length > 0 ? `<div class="radio-dials-dropped">Dropped: ${esc(radioDials.excludeArtists.join(', '))} <button type="button" id="btn-dial-reset-drops" class="radio-drop-reset">Reset</button></div>` : ''}
+      `;
+      dials.querySelector('#radio-dial-discovery')?.addEventListener('input', (e) => {
+        radioDials.discovery = Number(e.target.value) || 0;
+        saveRadioDials();
+      });
+      dials.querySelector('#btn-dial-lang-lock')?.addEventListener('click', () => {
+        radioDials.langLock = !radioDials.langLock;
+        saveRadioDials();
+        renderQueueDrawer();
+      });
+      dials.querySelector('#btn-dial-incognito')?.addEventListener('click', () => {
+        radioDials.incognito = !radioDials.incognito;
+        b.showBannerToast?.(
+          radioDials.incognito
+            ? 'Incognito Mood ON — history & taste updates paused'
+            : 'Incognito Mood OFF — history tracking resumed',
+          2600
+        );
+        renderQueueDrawer();
+      });
+      dials.querySelector('#btn-dial-reset-drops')?.addEventListener('click', () => {
+        radioDials.excludeArtists = [];
+        renderQueueDrawer();
+      });
+      dials.querySelector('#btn-dial-refresh')?.addEventListener('click', async () => {
+        const seed = State.currentTrack || { name: '', artist: 'The Weeknd' };
+        if (typeof b.fetchRadioRecommendations === 'function') {
+          const recs = await b.fetchRadioRecommendations(seed, 16, getRadioDials());
+          State.queue = [seed, ...recs.filter(t => t.id !== seed.id)];
+          State.queueIndex = 0;
+          persistQueue();
+          renderQueueDrawer();
+          b.showBannerToast?.(`Steered queue (${radioDials.discovery}% discovery${radioDials.langLock ? ', Lang Lock' : ''})`, 2400);
+        }
+      });
+      container.appendChild(dials);
+    }
+
     if (State.queueTab === 'history') {
       const history = State.recentlyPlayed || [];
       if (history.length === 0) {
@@ -958,15 +1066,21 @@
       const canMoveUp = !isCurrent && orderedPos > 0;
       const canMoveDown = !isCurrent && orderedPos >= 0 && orderedPos < orderedList.length - 1;
 
+      const reasonsHtml = Array.isArray(track.reasons) && track.reasons.length > 0
+        ? `<div class="queue-reasons-row">${track.reasons.slice(0, 2).map(r => `<span class="queue-reason-pill">${esc(r)}</span>`).join('')}${track.score ? `<span class="queue-score-pill">${esc(String(track.score))}</span>` : ''}</div>`
+        : '';
+
       row.innerHTML = `
         <img class="queue-item-thumb" src="${esc(safeUrl(track.artwork || track.image, FALLBACK_ART))}" alt="${esc(track.name || '')}" loading="lazy" decoding="async">
         <div style="min-width:0;">
           <div class="queue-item-title">${esc(track.name || '')}</div>
           <div class="queue-item-artist">${esc(track.artist || '')}</div>
+          ${reasonsHtml}
         </div>
         <div style="font-size:0.75rem; color:var(--spotify-subdued); font-variant-numeric:tabular-nums;">${esc(track.durationFormatted || fmtDur(track.duration || 200))}</div>
         <div class="queue-row-actions">
           ${!isCurrent ? `
+            <button type="button" class="queue-move-btn queue-drop-artist-btn" title="Keep mood, drop artist" aria-label="Drop artist ${esc(track.artist || '')}">&#128683;</button>
             <button type="button" class="queue-move-btn queue-up-btn" title="Move up" aria-label="Move up" ${canMoveUp ? '' : 'disabled'}>&#9650;</button>
             <button type="button" class="queue-move-btn queue-down-btn" title="Move down" aria-label="Move down" ${canMoveDown ? '' : 'disabled'}>&#9660;</button>
           ` : ''}
@@ -975,6 +1089,19 @@
       `;
 
       row.addEventListener('click', (e) => {
+        if (e.target.closest('.queue-drop-artist-btn')) {
+          e.stopPropagation();
+          const dropName = String(track.artist || '').split(/,|&|\bft\.?\b|\bfeat\.?\b/i)[0].trim();
+          if (dropName && !radioDials.excludeArtists.includes(dropName)) {
+            radioDials.excludeArtists.push(dropName);
+          }
+          const dropNorm = dropName.toLowerCase();
+          State.queue = State.queue.filter((qt, qi) => qi === State.queueIndex || !String(qt.artist || '').toLowerCase().includes(dropNorm));
+          persistQueue();
+          renderQueueDrawer();
+          b.showBannerToast?.(`Dropped ${dropName} for this session`, 2500);
+          return;
+        }
         if (e.target.closest('.queue-up-btn') && canMoveUp) {
           e.stopPropagation();
           const targetIdx = orderedList[orderedPos - 1];
@@ -997,11 +1124,32 @@
         }
         if (e.target.closest('.queue-remove-btn')) {
           e.stopPropagation();
-          State.queue.splice(idx, 1);
+          const removed = State.queue.splice(idx, 1)[0];
+          const prevIdx = State.queueIndex;
           if (idx < State.queueIndex) State.queueIndex = Math.max(0, State.queueIndex - 1);
           else if (idx === State.queueIndex && State.queueIndex >= State.queue.length) State.queueIndex = 0;
           persistQueue();
           renderQueueDrawer();
+
+          // Inline Skip-Reason Undo bar (Not right now vs Never recommend)
+          const oldBar = container.querySelector('.queue-undo-bar');
+          if (oldBar) oldBar.remove();
+          const bar = document.createElement('div');
+          bar.className = 'queue-undo-bar';
+          bar.innerHTML = `<span>Skipped "${esc((removed && removed.name) || 'track')}"</span><span class="queue-undo-actions"><button type="button" class="queue-undo-btn">Undo</button><button type="button" class="queue-never-btn">Never rec</button></span>`;
+          bar.querySelector('.queue-undo-btn')?.addEventListener('click', () => {
+            State.queue.splice(idx, 0, removed);
+            State.queueIndex = prevIdx;
+            persistQueue();
+            renderQueueDrawer();
+          });
+          bar.querySelector('.queue-never-btn')?.addEventListener('click', () => {
+            addNeverRecommend(removed);
+            bar.remove();
+            b.showBannerToast?.(`Won't recommend "${removed.name}" again`, 2400);
+          });
+          container.prepend(bar);
+          setTimeout(() => { if (bar.parentNode) bar.remove(); }, 6000);
           return;
         }
         if (State.currentTrack && State.currentTrack.id === track.id) {
@@ -1320,19 +1468,21 @@
     const playlistToOpen = plRef;
     closeEditPlaylistModal();
 
-    try {
-      await fetch('/api/user/playlists', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'updateMeta',
-          playlistId: playlistToOpen.id,
-          title,
-          description,
-          artwork
-        })
-      });
-    } catch (_) {}
+    if (b.State && b.State.authToken) {
+      try {
+        await fetch('/api/user/playlists', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${b.State.authToken}` },
+          body: JSON.stringify({
+            action: 'updateMeta',
+            playlistId: playlistToOpen.id,
+            title,
+            description,
+            artwork
+          })
+        });
+      } catch (_) {}
+    }
 
     toast(`Updated "${title}"`);
     b.showPlaylistDetail?.(playlistToOpen, false);
@@ -1443,13 +1593,15 @@
             b.saveUserPlaylistsLocal?.();
           }
           renderPlaylistRows();
-          try {
-            await fetch('/api/user/playlists', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'reorderTrack', playlistId: playlist.id, fromIndex, toIndex })
-            });
-          } catch (_) {}
+          if (b.State && b.State.authToken) {
+            try {
+              await fetch('/api/user/playlists', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${b.State.authToken}` },
+                body: JSON.stringify({ action: 'reorderTrack', playlistId: playlist.id, fromIndex, toIndex })
+              });
+            } catch (_) {}
+          }
         };
 
         upBtn.addEventListener('click', (e) => {
@@ -1739,6 +1891,7 @@
   window.SpotifyParity = {
     init,
     onRenderHome,
+    getRadioDials,
     renderQueueDrawer,
     persistQueue,
     recordRecentlyPlayed,

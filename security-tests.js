@@ -142,10 +142,19 @@ async function runSecuritySuite() {
   console.log('\n🔹 [SUITE] 4. Custom Playlist Sanitization & XSS Prevention');
 
   await test('Sanitizes HTML/script tags from playlist title on creation', async () => {
+    const reg = await makeRequest({
+      path: '/api/auth/register',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' }
+    }, {
+      username: `sec_pl_${Date.now().toString(36)}`,
+      password: 'SecurePassword123!'
+    });
+    const token = JSON.parse(reg.body).token;
     const res = await makeRequest({
       path: '/api/user/playlists',
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' }
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` }
     }, {
       action: 'create',
       title: '<script>alert(1)</script>Rock Hits',

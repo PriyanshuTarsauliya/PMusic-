@@ -175,14 +175,14 @@ async function run() {
     assert(json.error.includes('already exists'));
   });
 
-  await test('Rejects registration with password shorter than 4 characters (HTTP 400)', async () => {
+  await test('Rejects registration with password shorter than 6 characters (HTTP 400)', async () => {
     const res = await makeRequest({ path: '/api/auth/register', method: 'POST' }, {
       username: `short_pass_${Date.now().toString(36)}`,
-      password: '123'
+      password: '12345'
     });
     assert.strictEqual(res.statusCode, 400, `Expected 400, got ${res.statusCode}`);
     const json = JSON.parse(res.body);
-    assert(json.error.includes('between 4 and 128 characters'));
+    assert(json.error.includes('between 6 and 128 characters'));
   });
 
   await test('Rejects registration with empty or missing username (HTTP 400)', async () => {

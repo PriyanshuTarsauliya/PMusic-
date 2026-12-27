@@ -2538,43 +2538,130 @@ async function proxySearch(term, limit = 50, source = 'auto') {
 }
 
 // Spotify-style Song/Artist Radio generator (Autoplay & Go to Radio)
-async function buildRadioQueue(track, artist, limit = 18) {
+function detectScriptTag(text) {
+  const s = String(text || '');
+  if (/[\u0900-\u097F]/.test(s)) return 'hi';
+  if (/[\u0A00-\u0A7F]/.test(s)) return 'pa';
+  if (/[\u0B80-\u0BFF]/.test(s)) return 'ta';
+  if (/[\u0C00-\u0C7F]/.test(s)) return 'te';
+  if (/[\uAC00-\uD7AF]/.test(s)) return 'ko';
+  if (/[\u3040-\u30FF\u4E00-\u9FFF]/.test(s)) return 'ja';
+  if (/\b(tum|dil|pyaar|ishq|teri|mera|tere|mere|yaar|zindagi|kuch|hai|hoon|mohabbat|channa|kesariya|tumse)\b/i.test(s)) return 'hi';
+  return 'en';
+}
+
+async function buildRadioQueue(track, artist, limit = 18, opts = {}) {
   const seedTrack = String(track || '').trim().slice(0, 100);
   const seedArtist = String(artist || '').trim().slice(0, 100);
+  const discovery = Math.min(Math.max(Number(opts.discovery ?? 40), 0), 100);
+  const langLock = opts.langLock === '1' || opts.langLock === true;
+  const mood = String(opts.mood || '').trim().toLowerCase().slice(0, 32);
+  const excludeArtists = new Set(
+    String(opts.excludeArtists || '').split(',').map(s => normalizeMatchText(s)).filter(Boolean)
+  );
+  const excludeIds = new Set(
+    String(opts.excludeIds || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
+  );
+
+  const hasCustomOpts = discovery !== 40 || langLock || !!mood || excludeArtists.size > 0 || excludeIds.size > 0;
   const cacheKey = `radio_${seedArtist.toLowerCase()}_${seedTrack.toLowerCase()}_${limit}`;
-  if (radioCache.has(cacheKey)) {
+  if (!hasCustomOpts && radioCache.has(cacheKey)) {
     return radioCache.get(cacheKey);
   }
 
   const cleanArtist = seedArtist.split(/,|&|\bft\.?\b|\bfeat\.?\b/i)[0].trim() || seedArtist;
-  const searchQuery = cleanArtist || seedTrack || 'top hits';
+  const moodHint = mood ? ` ${mood}` : '';
+  const searchQuery = `${cleanArtist || seedTrack || 'top hits'}${moodHint}`.trim();
   const [searchRes, mixYt] = await Promise.all([
-    proxySearch(searchQuery, 25, 'auto').catch(() => ({ tracks: [] })),
-    searchYouTube(`${cleanArtist} ${seedTrack} mix hits official audio`, 12).catch(() => [])
+    proxySearch(searchQuery, 28, 'auto').catch(() => ({ tracks: [] })),
+    searchYouTube(`${cleanArtist} ${seedTrack}${moodHint} mix hits official audio`, 14).catch(() => [])
   ]);
 
   const seedNorm = normalizeMatchText(seedTrack);
+  const seedArtistNorm = normalizeMatchText(cleanArtist);
+  const seedLang = detectScriptTag(`${seedTrack} ${seedArtist}`);
+  const discFrac = discovery / 100; // 0 = familiar, 1 = discovery
+
+  const weights = {
+    artistAdj: Number((0.32 * (1 - discFrac * 0.85)).toFixed(3)),
+    discovery: Number((0.28 * discFrac).toFixed(3)),
+    language: langLock ? 0.30 : 0.14,
+    durationProx: 0.12,
+    moodHint: mood ? 0.14 : 0.04,
+    curatedAnchor: Number((0.10 * (1 - discFrac * 0.5)).toFixed(3))
+  };
+
   const pool = [...(searchRes.tracks || []), ...(Array.isArray(mixYt) ? mixYt : []), ...CURATED_CATALOG];
+  const seedDur = Number(opts.seedDuration) || 210;
   const seen = new Set();
-  const radioTracks = [];
+  const candidates = [];
 
   for (const t of pool) {
     const tName = normalizeMatchText(t.name);
     if (!tName || (seedNorm && tName === seedNorm)) continue;
-    const dedup = t.youtubeId ? `yt:${t.youtubeId}` : `${tName}:${normalizeMatchText(t.artist)}`;
+    const tArtistNorm = normalizeMatchText(t.artist || '');
+    const tIdLower = String(t.id || '').toLowerCase();
+    const tKey = `${tName}::${tArtistNorm}`;
+
+    if (excludeIds.has(tIdLower) || excludeIds.has(tName) || excludeIds.has(tKey)) continue;
+    if (excludeArtists.size > 0 && [...excludeArtists].some(ea => ea && tArtistNorm.includes(ea))) continue;
+
+    const dedup = t.youtubeId ? `yt:${t.youtubeId}` : `${tName}:${tArtistNorm}`;
     if (seen.has(dedup)) continue;
     seen.add(dedup);
-    radioTracks.push(t);
-    if (radioTracks.length >= limit) break;
+
+    const sameArtist = Boolean(seedArtistNorm && tArtistNorm.includes(seedArtistNorm));
+    const tLang = detectScriptTag(`${t.name || ''} ${t.artist || ''}`);
+    const langMatch = tLang === seedLang;
+    if (langLock && !langMatch) continue;
+
+    const tDur = Number(t.duration) || 210;
+    const durProx = Math.max(0, 1 - Math.abs(tDur - seedDur) / 150);
+    const moodMatch = mood ? (normalizeMatchText(`${t.name || ''} ${t.album || ''} ${t.artist || ''}`).includes(mood) ? 1 : 0.3) : 0.5;
+    const isCurated = CURATED_CATALOG.some(ct => ct.id === t.id) ? 1 : 0.4;
+
+    const rawScore =
+      weights.artistAdj * (sameArtist ? 1 : 0.25) +
+      weights.discovery * (sameArtist ? 0.1 : 1) +
+      weights.language * (langMatch ? 1 : 0) +
+      weights.durationProx * durProx +
+      weights.moodHint * moodMatch +
+      weights.curatedAnchor * isCurated;
+
+    const maxPossible = weights.artistAdj + weights.discovery + weights.language + weights.durationProx + weights.moodHint + weights.curatedAnchor || 1;
+    const score = Math.round(Math.min(99, Math.max(12, (rawScore / maxPossible) * 100)));
+
+    const reasons = [];
+    if (sameArtist && discFrac < 0.7) reasons.push('Same artist');
+    if (!sameArtist && discFrac >= 0.45) reasons.push('Discovery pick');
+    if (langMatch) reasons.push(langLock ? 'Language locked' : 'Language match');
+    if (durProx >= 0.78) reasons.push('Similar length');
+    if (mood && moodMatch > 0.5) reasons.push(`Mood: ${mood}`);
+    if (reasons.length === 0) reasons.push(sameArtist ? 'Artist match' : 'Adjacent vibe');
+
+    candidates.push({
+      ...t,
+      score,
+      reasons: reasons.slice(0, 2)
+    });
   }
+
+  candidates.sort((a, b) => b.score - a.score);
+  const radioTracks = candidates.slice(0, limit);
 
   const payload = {
     success: true,
     seed: { track: seedTrack, artist: seedArtist },
     count: radioTracks.length,
+    scoringModel: {
+      weights,
+      dials: { discovery, langLock, mood: mood || null, excludedArtists: [...excludeArtists], excludedCount: excludeIds.size }
+    },
     tracks: radioTracks
   };
-  setBoundedCache(radioCache, cacheKey, payload, 150);
+  if (!hasCustomOpts) {
+    setBoundedCache(radioCache, cacheKey, payload, 150);
+  }
   return payload;
 }
 
@@ -2627,9 +2714,9 @@ const server = http.createServer(async (req, res) => {
         res.end(JSON.stringify({ error: 'Username must be 3-32 characters long and contain only letters, numbers, hyphens or underscores.' }));
         return;
       }
-      if (!password || password.length < 4 || password.length > 128) {
+      if (!password || password.length < 6 || password.length > 128) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Password must be between 4 and 128 characters long.' }));
+        res.end(JSON.stringify({ error: 'Password must be between 6 and 128 characters long.' }));
         return;
       }
 
@@ -3437,7 +3524,14 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ error: 'Missing track or artist parameter' }));
       return;
     }
-    const radio = await buildRadioQueue(track, artist, limit);
+    const radio = await buildRadioQueue(track, artist, limit, {
+      discovery: parsedUrl.query.discovery,
+      langLock: parsedUrl.query.langLock,
+      mood: parsedUrl.query.mood,
+      excludeArtists: parsedUrl.query.excludeArtists,
+      excludeIds: parsedUrl.query.excludeIds,
+      seedDuration: parsedUrl.query.seedDuration
+    });
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(radio));
     return;
@@ -3558,12 +3652,28 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // API Route: Fallback guest save library
+  // API Route: Save library (requires authentication; scoped to user's own account)
   if (pathname === '/api/library' && req.method === 'POST') {
     try {
       const payload = await readJsonBody(req);
+      const token = extractToken(req, parsedUrl) || (payload && payload.token);
+      const user = getSessionUser(token);
+      if (!user) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Authentication required to save library.' }));
+        return;
+      }
       const tracks = Array.isArray(payload) ? payload : (payload.tracks || []);
-      saveLibrary(tracks);
+      const db = getUsersDb();
+      const userKey = (user.username || user.id || '').toLowerCase();
+      if (!db[userKey]) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'User account not found.' }));
+        return;
+      }
+      db[userKey].library = tracks;
+      db[userKey].updatedAt = Date.now();
+      saveUsersDb(db);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ success: true, count: tracks.length }));
     } catch (err) {
@@ -3573,9 +3683,18 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // API Route: Custom User Playlists
+  // API Route: Custom User Playlists (authenticated & isolated per user)
   if (pathname === '/api/user/playlists' && req.method === 'GET') {
-    const playlists = getSavedPlaylists();
+    const token = extractToken(req, parsedUrl);
+    const user = getSessionUser(token);
+    if (!user) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Authentication required' }));
+      return;
+    }
+    const db = getUsersDb();
+    const userKey = (user.username || user.id || '').toLowerCase();
+    const playlists = Array.isArray(db[userKey]?.playlists) ? db[userKey].playlists : [];
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ playlists }));
     return;
@@ -3584,7 +3703,27 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/user/playlists' && req.method === 'POST') {
     try {
       const body = await readJsonBody(req);
-      const playlists = getSavedPlaylists();
+      const token = extractToken(req, parsedUrl) || body.token;
+      const user = getSessionUser(token);
+      if (!user) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Authentication required' }));
+        return;
+      }
+      const db = getUsersDb();
+      const userKey = (user.username || user.id || '').toLowerCase();
+      if (!db[userKey]) {
+        res.writeHead(401, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'User account not found' }));
+        return;
+      }
+      if (!Array.isArray(db[userKey].playlists)) db[userKey].playlists = [];
+      const playlists = db[userKey].playlists;
+      const persistUserPlaylists = () => {
+        db[userKey].playlists = playlists;
+        db[userKey].updatedAt = Date.now();
+        saveUsersDb(db);
+      };
       if (body.action === 'create') {
         const safeArtwork = sanitizeHttpUrl(body.artwork || body.artworkUrl, DEFAULT_PLAYLIST_ARTWORK);
 
@@ -3595,12 +3734,12 @@ const server = http.createServer(async (req, res) => {
           title: sanitizeText(body.title, 120) || ('My Playlist #' + (playlists.length + 1)),
           description: sanitizeText(body.description, 300) || 'Created by user',
           artwork: safeArtwork,
-          curator: sanitizeText(body.curator, 50) || 'You',
+          curator: sanitizeText(body.curator, 50) || (user.displayName || user.username || 'You'),
           createdAt: Date.now(),
           tracks: Array.isArray(body.tracks) ? body.tracks : []
         };
         playlists.unshift(newPl);
-        savePlaylists(playlists);
+        persistUserPlaylists();
         res.writeHead(201, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: true, playlist: newPl }));
         return;
@@ -3630,7 +3769,7 @@ const server = http.createServer(async (req, res) => {
           pl.artwork = safeArt;
         }
         pl.updatedAt = Date.now();
-        savePlaylists(playlists);
+        persistUserPlaylists();
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: true, playlist: pl }));
         return;
@@ -3661,7 +3800,7 @@ const server = http.createServer(async (req, res) => {
           const [moved] = pl.tracks.splice(fromIndex, 1);
           pl.tracks.splice(toIndex, 0, moved);
           pl.updatedAt = Date.now();
-          savePlaylists(playlists);
+          persistUserPlaylists();
         }
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: true, playlist: pl }));
@@ -3681,7 +3820,7 @@ const server = http.createServer(async (req, res) => {
         if (!pl.tracks) pl.tracks = [];
         if (!pl.tracks.some(t => t.id === body.track.id)) {
           pl.tracks.push(body.track);
-          savePlaylists(playlists);
+          persistUserPlaylists();
         }
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: true, playlist: pl }));
@@ -3690,7 +3829,7 @@ const server = http.createServer(async (req, res) => {
         const pl = playlists.find(p => p.id === body.playlistId);
         if (pl && pl.tracks) {
           pl.tracks = pl.tracks.filter(t => t.id !== body.trackId);
-          savePlaylists(playlists);
+          persistUserPlaylists();
         }
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: true, playlist: pl }));
@@ -3708,8 +3847,17 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname.startsWith('/api/user/playlists/') && req.method === 'GET') {
+    const token = extractToken(req, parsedUrl);
+    const user = getSessionUser(token);
+    if (!user) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Authentication required' }));
+      return;
+    }
     const id = pathname.replace('/api/user/playlists/', '');
-    const playlists = getSavedPlaylists();
+    const db = getUsersDb();
+    const userKey = (user.username || user.id || '').toLowerCase();
+    const playlists = Array.isArray(db[userKey]?.playlists) ? db[userKey].playlists : [];
     const pl = playlists.find(p => p.id === id);
     if (!pl) {
       res.writeHead(404, { 'Content-Type': 'application/json' });
@@ -3722,10 +3870,21 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname.startsWith('/api/user/playlists/') && req.method === 'DELETE') {
+    const token = extractToken(req, parsedUrl);
+    const user = getSessionUser(token);
+    if (!user) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Authentication required' }));
+      return;
+    }
     const id = pathname.replace('/api/user/playlists/', '');
-    let playlists = getSavedPlaylists();
-    playlists = playlists.filter(p => p.id !== id);
-    savePlaylists(playlists);
+    const db = getUsersDb();
+    const userKey = (user.username || user.id || '').toLowerCase();
+    if (db[userKey] && Array.isArray(db[userKey].playlists)) {
+      db[userKey].playlists = db[userKey].playlists.filter(p => p.id !== id);
+      db[userKey].updatedAt = Date.now();
+      saveUsersDb(db);
+    }
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ success: true }));
     return;

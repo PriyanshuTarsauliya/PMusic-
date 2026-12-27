@@ -300,8 +300,19 @@ async function runSuite() {
     // 4. POST /api/user/playlists (updateMeta & reorderTrack)
     console.log('\n🔹 [SUITE] 4. POST /api/user/playlists (updateMeta & reorderTrack)');
     let plId = null;
+    let plHeaders = {};
     await test('Creates playlist, updates sanitized metadata, and rejects XSS/empty title', async () => {
-      const createRes = await requestJson(port, { path: '/api/user/playlists', method: 'POST' }, {
+      const unauthRes = await requestJson(port, { path: '/api/user/playlists' });
+      assert.strictEqual(unauthRes.statusCode, 401, 'Unauthenticated GET /api/user/playlists must return 401');
+
+      const regRes = await requestJson(port, { path: '/api/auth/register', method: 'POST' }, {
+        username: `parity_pl_${Date.now().toString(36)}`,
+        password: 'ParityPassword123!'
+      });
+      assert.strictEqual(regRes.statusCode, 200);
+      plHeaders = { Authorization: `Bearer ${regRes.json.token}` };
+
+      const createRes = await requestJson(port, { path: '/api/user/playlists', method: 'POST', headers: plHeaders }, {
         action: 'create',
         title: 'Parity Mix',
         description: 'Initial desc',
@@ -314,7 +325,7 @@ async function runSuite() {
       assert.strictEqual(createRes.statusCode, 201);
       plId = createRes.json.playlist.id;
 
-      const updateRes = await requestJson(port, { path: '/api/user/playlists', method: 'POST' }, {
+      const updateRes = await requestJson(port, { path: '/api/user/playlists', method: 'POST', headers: plHeaders }, {
         action: 'updateMeta',
         playlistId: plId,
         title: '<script>alert(1)</script>Renamed Parity',
@@ -326,7 +337,7 @@ async function runSuite() {
       assert.strictEqual(updateRes.json.playlist.description, 'bUpdated/b notes');
       assert(updateRes.json.playlist.artwork.startsWith('https://'), 'Unsafe artwork scheme must be blocked');
 
-      const validArtRes = await requestJson(port, { path: '/api/user/playlists', method: 'POST' }, {
+      const validArtRes = await requestJson(port, { path: '/api/user/playlists', method: 'POST', headers: plHeaders }, {
         action: 'updateMeta',
         playlistId: plId,
         artwork: 'https://example.com/cover.jpg'
@@ -334,14 +345,14 @@ async function runSuite() {
       assert.strictEqual(validArtRes.statusCode, 200);
       assert.strictEqual(validArtRes.json.playlist.artwork, 'https://example.com/cover.jpg');
 
-      const emptyTitleRes = await requestJson(port, { path: '/api/user/playlists', method: 'POST' }, {
+      const emptyTitleRes = await requestJson(port, { path: '/api/user/playlists', method: 'POST', headers: plHeaders }, {
         action: 'updateMeta',
         playlistId: plId,
         title: '   '
       });
       assert.strictEqual(emptyTitleRes.statusCode, 400);
 
-      const missingPlRes = await requestJson(port, { path: '/api/user/playlists', method: 'POST' }, {
+      const missingPlRes = await requestJson(port, { path: '/api/user/playlists', method: 'POST', headers: plHeaders }, {
         action: 'updateMeta',
         playlistId: 'nonexistent-pl-id',
         title: 'Test'
@@ -350,7 +361,7 @@ async function runSuite() {
     });
 
     await test('Reorders tracks cleanly and validates bounds', async () => {
-      const r1 = await requestJson(port, { path: '/api/user/playlists', method: 'POST' }, {
+      const r1 = await requestJson(port, { path: '/api/user/playlists', method: 'POST', headers: plHeaders }, {
         action: 'reorderTrack',
         playlistId: plId,
         fromIndex: 0,
@@ -359,7 +370,7 @@ async function runSuite() {
       assert.strictEqual(r1.statusCode, 200);
       assert.deepStrictEqual(r1.json.playlist.tracks.map(t => t.id), ['t2', 't3', 't1']);
 
-      const r2 = await requestJson(port, { path: '/api/user/playlists', method: 'POST' }, {
+      const r2 = await requestJson(port, { path: '/api/user/playlists', method: 'POST', headers: plHeaders }, {
         action: 'reorderTrack',
         playlistId: plId,
         fromIndex: 2,
@@ -368,11 +379,11 @@ async function runSuite() {
       assert.strictEqual(r2.statusCode, 200);
       assert.deepStrictEqual(r2.json.playlist.tracks.map(t => t.id), ['t2', 't1', 't3']);
 
-      const getRes = await requestJson(port, { path: `/api/user/playlists/${encodeURIComponent(plId)}` });
+      const getRes = await requestJson(port, { path: `/api/user/playlists/${encodeURIComponent(plId)}`, headers: plHeaders });
       assert.strictEqual(getRes.statusCode, 200);
       assert.deepStrictEqual(getRes.json.playlist.tracks.map(t => t.id), ['t2', 't1', 't3']);
 
-      const badBounds = await requestJson(port, { path: '/api/user/playlists', method: 'POST' }, {
+      const badBounds = await requestJson(port, { path: '/api/user/playlists', method: 'POST', headers: plHeaders }, {
         action: 'reorderTrack',
         playlistId: plId,
         fromIndex: 0,
@@ -380,12 +391,12 @@ async function runSuite() {
       });
       assert.strictEqual(badBounds.statusCode, 400);
 
-      const badAction = await requestJson(port, { path: '/api/user/playlists', method: 'POST' }, {
+      const badAction = await requestJson(port, { path: '/api/user/playlists', method: 'POST', headers: plHeaders }, {
         action: 'unknownAction'
       });
       assert.strictEqual(badAction.statusCode, 400);
 
-      const delRes = await requestJson(port, { path: `/api/user/playlists/${encodeURIComponent(plId)}`, method: 'DELETE' });
+      const delRes = await requestJson(port, { path: `/api/user/playlists/${encodeURIComponent(plId)}`, method: 'DELETE', headers: plHeaders });
       assert.strictEqual(delRes.statusCode, 200);
     });
 
